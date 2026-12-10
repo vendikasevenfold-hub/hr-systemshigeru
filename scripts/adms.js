@@ -12,7 +12,7 @@
  */
 const fs = require('fs');
 const { Pool } = require('pg');
-const { createAdmsStore, parseAttlog, cleanSn } = require('../server/adms');
+const { createAdmsStore, parseAttlog, cleanSn, antreTarikUlangScan, antreTarikUlangUser } = require('../server/adms');
 
 const BANTUAN = `Pemakaian:
   list                              Daftar mesin, status disetujui, jumlah scan, terakhir terhubung
@@ -46,9 +46,10 @@ async function main() {
     if (cmd === 'approve') {
       const sn = perluSn();
       await store.approve(sn, a2 || '');
-      // Minta seluruh log & nama karyawan dikirim, supaya data selama server mati ikut terambil.
-      await antreTarikUlang(store, sn, '2026-11-01');
-      console.log(`Mesin ${sn} disetujui${a2 ? ' sebagai "' + a2 + '"' : ''}. Permintaan kirim ulang log sudah diantrekan.`);
+      // Minta seluruh log, data user & sidik jari dikirim, supaya data selama server mati ikut terambil.
+      await antreTarikUlangUser(store, sn, 'cli');
+      await antreTarikUlangScan(store, sn, '2026-11-01', 'cli');
+      console.log(`Mesin ${sn} disetujui${a2 ? ' sebagai "' + a2 + '"' : ''}. Permintaan kirim ulang log & data user sudah diantrekan.`);
       return;
     }
 
@@ -63,7 +64,7 @@ async function main() {
       const dari = a2 || '2026-11-01';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dari)) throw new Error('Tanggal harus yyyy-MM-dd');
       const daftar = a1 === 'all' ? (await store.listDevices()).filter((d) => d.approved).map((d) => d.sn) : [perluSn()];
-      for (const sn of daftar) await antreTarikUlang(store, sn, dari);
+      for (const sn of daftar) await antreTarikUlangScan(store, sn, dari, 'cli');
       console.log(`Permintaan kirim ulang log sejak ${dari} diantrekan untuk: ${daftar.join(', ') || '(tidak ada mesin)'}.`);
       console.log('Mesin mengambil perintah saat terhubung berikutnya (biasanya < 1 menit). Cek hasilnya dengan: list');
       return;
@@ -86,17 +87,6 @@ async function main() {
   } finally {
     await pool.end();
   }
-}
-
-/** Atur ulang stamp (mesin mengirim dari awal) + perintah DATA QUERY untuk firmware yang mendukung. */
-async function antreTarikUlang(store, sn, dari) {
-  await store.setStamp(sn, null);
-  const now = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  const sampai = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} 23:59:59`;
-  await store.addCommand(sn, `DATA QUERY ATTLOG StartTime=${dari} 00:00:00\tEndTime=${sampai}`);
-  await store.addCommand(sn, 'DATA QUERY USERINFO');
-  await store.addCommand(sn, 'CHECK');
 }
 
 main().catch((err) => { console.error('Gagal:', err.message); process.exit(1); });
