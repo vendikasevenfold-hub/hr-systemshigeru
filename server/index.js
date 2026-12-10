@@ -13,6 +13,7 @@ const { Workbook } = require('./workbook');
 const { loadGas, sessionOwner } = require('./gas-runtime');
 const { createStore, encodeChanges } = require('./store');
 const { startAdmsWorker } = require('./adms-worker');
+const { createAdmsApi } = require('./adms-api');
 
 const PORT = Number(process.env.PORT) || 3000;
 // Di Docker: 0.0.0.0. Di VPS tanpa Docker: 127.0.0.1, supaya hanya Apache yang bisa menghubungi.
@@ -41,6 +42,10 @@ async function main() {
 
   const store = createStore(DATABASE_URL);
   await store.init();
+  // Tabel ADMS dibuat di sini dulu (sekali), baru worker ADMS dinyalakan, supaya tidak dibuat bersamaan.
+  const admsAktif = !!Number(process.env.ADMS_PORT);
+  const admsApi = createAdmsApi({ pool: store.pool, sessionOwner, enabled: admsAktif });
+  if (admsAktif) await admsApi.store.init();
   const stopAdms = startAdmsWorker();
 
   const workbook = new Workbook();
@@ -66,6 +71,8 @@ async function main() {
 
   const app = express();
   app.disable('x-powered-by');
+  // Menu Mesin ADMS (login wajib; lihat server/adms-api.js)
+  app.use('/api/adms', admsApi.router);
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/healthz', async (_req, res) => {

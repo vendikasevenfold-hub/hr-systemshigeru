@@ -104,6 +104,7 @@ const MODULE_DEFINITIONS_ = [
   { key: 'lembur',          label: 'Lembur - Form & Data Lembur',         hrOnly: false, features: ['form', 'export'] },
   { key: 'input-bulanan',   label: 'Input Data Bulanan',                       hrOnly: true,  features: ['sync', 'export'] },
   { key: 'absensi',         label: 'Absensi (ADMS)',                          hrOnly: true,  features: ['sync', 'tarik'] },
+  { key: 'mesin-adms',      label: 'Absensi - Mesin ADMS',                    hrOnly: true,  features: ['kelola', 'transfer', 'hak_akses'] },
   { key: 'users',           label: 'Pengaturan - Manajemen User',         hrOnly: true,  features: ['manage_permissions'] }
 ];
 
@@ -117,7 +118,10 @@ const PERMISSION_FEATURE_LABELS_ = {
   tambah_lokasi: 'Tambah / Edit Lokasi',
   tambah_karyawan: 'Tambah Karyawan per Lokasi',
   hapus_lokasi: 'Hapus Lokasi',
-  hapus_karyawan: 'Hapus Karyawan'
+  hapus_karyawan: 'Hapus Karyawan',
+  kelola: 'Kelola Mesin (setujui, lokasi, tarik data)',
+  transfer: 'Transfer Karyawan antar Mesin',
+  hak_akses: 'Ubah Hak Akses di Mesin'
 };
 
 // Default akses per Role, dipakai sebagai baseline saat sheet Permissions

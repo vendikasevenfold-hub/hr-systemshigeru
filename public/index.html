@@ -188,6 +188,9 @@
             <button onclick="switchTab('absensi')" id="nav-absensi" class="w-full px-4 py-2 flex items-center space-x-3 text-slate-600 hover:bg-slate-50">
               <i class="fa-solid fa-fingerprint w-4 text-indigo-500"></i><span>Absensi (ADMS)</span>
             </button>
+            <button onclick="switchTab('mesin-adms')" id="nav-mesin-adms" class="w-full px-4 py-2 flex items-center space-x-3 text-slate-600 hover:bg-slate-50">
+              <i class="fa-solid fa-server w-4 text-indigo-500"></i><span>Mesin ADMS</span>
+            </button>
           </div>
 
           <div>
@@ -590,10 +593,152 @@
   
 </section>
 
+<section id="tab-mesin-adms" class="tab-content hidden space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h3 class="text-lg font-bold text-slate-900">Mesin ADMS</h3>
+      <p class="text-xs text-slate-500">Mesin finger di setiap toko: setujui mesin, transfer karyawan antar mesin, dan atur hak akses di mesin.</p>
+    </div>
+    <button onclick="loadMesinAdms()" class="bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+      <i class="fa-solid fa-rotate mr-1"></i>Muat Ulang
+    </button>
+  </div>
+
+  <div class="bg-sky-50 border border-sky-200 text-sky-700 text-[11px] rounded-lg px-4 py-2 space-y-1">
+    <div><i class="fa-solid fa-circle-info mr-1"></i>Di mesin isi <b>Server Address</b> = IP publik VPS dan <b>Server Port</b> = 8081. Mesin baru muncul di sini dengan status <b>Belum disetujui</b>; cocokkan SN dengan stiker / menu Device Info di mesin sebelum menyetujui.</div>
+    <div><i class="fa-solid fa-clock mr-1"></i>Perintah ke mesin (transfer, hak akses) dikirim saat mesin terhubung, biasanya dalam 10&ndash;30 detik per perintah. Pantau di <b>Riwayat Perintah</b>.</div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+    <table class="w-full text-xs">
+      <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]">
+        <tr>
+          <th class="px-3 py-2 text-left">Status</th><th class="px-3 py-2 text-left">Mesin</th><th class="px-3 py-2 text-left">Lokasi</th>
+          <th class="px-3 py-2 text-left">IP / Terakhir terhubung</th><th class="px-3 py-2 text-right">User / Sidik jari</th>
+          <th class="px-3 py-2 text-left">Scan terakhir</th><th class="px-3 py-2 text-right">Antre</th><th class="px-3 py-2 text-right">Aksi</th>
+        </tr>
+      </thead>
+      <tbody id="tblMesinAdmsBody">
+        <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Memuat...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div id="panelUserMesin" class="hidden bg-white rounded-xl shadow-sm border border-slate-200">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b bg-slate-50 rounded-t-xl">
+      <div>
+        <div class="text-sm font-bold text-slate-900">Karyawan di mesin: <span id="umJudul"></span></div>
+        <div class="text-[11px] text-slate-500" id="umInfo"></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="umCari" oninput="renderUserMesin()" placeholder="Cari PIN / nama" class="border rounded-lg px-3 py-2 text-xs w-48">
+        <button id="btnUmTarik" onclick="tarikUserMesin()" class="bg-white border hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg">
+          <i class="fa-solid fa-download mr-1"></i>Tarik Data User dari Mesin
+        </button>
+        <button id="btnUmTransfer" onclick="openTransferMesin()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+          <i class="fa-solid fa-right-left mr-1"></i>Transfer ke Mesin Lain (<span id="umJumlahPilih">0</span>)
+        </button>
+      </div>
+    </div>
+    <div class="px-4 py-2 text-[11px] text-amber-700 bg-amber-50 border-b" id="umPeringatanAdmin" style="display:none"></div>
+    <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
+      <table class="w-full text-xs">
+        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+          <tr>
+            <th class="px-3 py-2 text-left"><input type="checkbox" id="umPilihSemua" onchange="pilihSemuaUserMesin(this.checked)"></th>
+            <th class="px-3 py-2 text-left">PIN / ID</th><th class="px-3 py-2 text-left">Nama di mesin</th><th class="px-3 py-2 text-left">Data Master Karyawan</th>
+            <th class="px-3 py-2 text-left">Hak akses di mesin</th><th class="px-3 py-2 text-right">Sidik jari</th><th class="px-3 py-2 text-center">Kartu</th>
+          </tr>
+        </thead>
+        <tbody id="tblUserMesinBody"></tbody>
+      </table>
+    </div>
+    <div class="px-4 py-2 text-[10px] text-slate-500 border-t">
+      <b>Hak akses:</b> Karyawan biasa = hanya absen &middot; Pendaftar = bisa mendaftar/ubah sidik jari karyawan &middot;
+      Admin = bisa masuk menu pengaturan mesin termasuk <b>Comm.</b> &middot; Super Admin = semua menu.
+      Menu yang bisa dibuka tiap level bisa sedikit berbeda menurut firmware.
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow-sm border border-slate-200">
+    <div class="flex items-center justify-between px-4 py-3 border-b bg-slate-50 rounded-t-xl">
+      <div class="text-sm font-bold text-slate-900">Riwayat Perintah ke Mesin</div>
+      <button onclick="loadPerintahMesin()" class="text-xs text-brand-600 hover:underline"><i class="fa-solid fa-rotate mr-1"></i>Muat ulang</button>
+    </div>
+    <div class="overflow-x-auto max-h-[360px] overflow-y-auto">
+      <table class="w-full text-xs">
+        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+          <tr><th class="px-3 py-2 text-left">Waktu</th><th class="px-3 py-2 text-left">Mesin</th><th class="px-3 py-2 text-left">Perintah</th><th class="px-3 py-2 text-left">Oleh</th><th class="px-3 py-2 text-left">Status</th><th class="px-3 py-2 text-right">Aksi</th></tr>
+        </thead>
+        <tbody id="tblPerintahMesinBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
       </main>
     </div>
   </div>
 
+
+
+<!-- MODAL ATUR MESIN ADMS -->
+<div id="modalAturMesin" class="fixed inset-0 bg-slate-900/60 hidden backdrop-blur-sm z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full shadow-xl">
+    <div class="flex justify-between items-center px-6 py-4 border-b bg-slate-50 rounded-t-2xl">
+      <h3 class="text-base font-bold text-slate-900">Atur Mesin <span id="amSn" class="font-mono text-sm text-slate-500"></span></h3>
+      <button type="button" onclick="closeModal('modalAturMesin')" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+    </div>
+    <form onsubmit="simpanAturMesin(event)" class="px-6 py-5 space-y-3 text-xs">
+      <div><label class="font-semibold text-slate-600">Nama mesin / toko</label>
+        <input type="text" id="amAlias" maxlength="60" placeholder="Contoh: Toko Mall ABC" class="w-full border rounded-lg px-3 py-2 mt-1"></div>
+      <div><label class="font-semibold text-slate-600">Lokasi kerja</label>
+        <select id="amLokasi" class="w-full border rounded-lg px-3 py-2 mt-1"></select></div>
+      <label class="flex items-start gap-2 bg-slate-50 border rounded-lg p-3">
+        <input type="checkbox" id="amApproved" class="mt-0.5">
+        <span><b>Setujui mesin ini.</b> Scan absensinya dipakai Shigeru HR dan data user/sidik jari disalin ke server.
+        Pastikan SN sama dengan mesin di toko.</span>
+      </label>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('modalAturMesin')" class="px-4 py-2 rounded-lg border">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL TRANSFER KARYAWAN ANTAR MESIN -->
+<div id="modalTransferMesin" class="fixed inset-0 bg-slate-900/60 hidden backdrop-blur-sm z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl max-h-[90vh] overflow-y-auto">
+    <div class="flex justify-between items-center px-6 py-4 border-b bg-slate-50 rounded-t-2xl">
+      <h3 class="text-base font-bold text-slate-900">Transfer Karyawan ke Mesin Lain</h3>
+      <button type="button" onclick="closeModal('modalTransferMesin')" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+    </div>
+    <form onsubmit="kirimTransferMesin(event)" class="px-6 py-5 space-y-4 text-xs">
+      <div class="bg-slate-50 border rounded-lg p-3" id="tmRingkasan"></div>
+      <div>
+        <div class="font-semibold text-slate-600 mb-1">Mesin tujuan</div>
+        <div id="tmTujuan" class="space-y-1 max-h-48 overflow-y-auto border rounded-lg p-2"></div>
+      </div>
+      <div>
+        <div class="font-semibold text-slate-600 mb-1">Cara transfer</div>
+        <label class="flex items-start gap-2 mb-1"><input type="radio" name="tmMode" value="salin" checked class="mt-0.5">
+          <span><b>Salin</b>: karyawan tetap ada di mesin asal (mis. karyawan bantu di 2 toko).</span></label>
+        <label class="flex items-start gap-2"><input type="radio" name="tmMode" value="pindah" class="mt-0.5">
+          <span><b>Pindah</b>: setelah semua mesin tujuan berhasil menerima, karyawan dihapus dari mesin asal (mutasi).</span></label>
+      </div>
+      <div id="tmPriWrap">
+        <label class="font-semibold text-slate-600">Hak akses di mesin tujuan</label>
+        <select id="tmPri" class="w-full border rounded-lg px-3 py-2 mt-1"></select>
+      </div>
+      <div class="text-[11px] text-slate-500">Yang dikirim: PIN, nama, hak akses, nomor kartu, dan sidik jari. Password mesin (kalau ada) tidak ikut dan perlu diatur ulang di mesin tujuan.</div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('modalTransferMesin')" class="px-4 py-2 rounded-lg border">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Kirim</button>
+      </div>
+    </form>
+  </div>
+</div>
 
   <!-- MODAL FORM LEMBUR -->
   <div id="modalLembur" class="fixed inset-0 bg-slate-900/60 hidden backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1079,6 +1224,7 @@ function saveLembur(e) {
       'nav-lembur': { module: 'lembur', feature: 'view' },
       'nav-input-bulanan': { module: 'input-bulanan', feature: 'view' },
       'nav-absensi': { module: 'absensi', feature: 'view' },
+      'nav-mesin-adms': { module: 'mesin-adms', feature: 'view' },
       'nav-users': { module: 'users', feature: 'view' }
     };
 
@@ -1158,6 +1304,7 @@ function saveLembur(e) {
   if (tabName === 'master-karyawan') loadMasterKaryawan();
   if (tabName === 'input-bulanan') loadInputBulananTab();
   if (tabName === 'absensi') loadAbsensiTab();
+  if (tabName === 'mesin-adms' && typeof loadMesinAdms === 'function') loadMesinAdms();
 }
 
     function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -3422,5 +3569,6 @@ function savePermissionsChanges() {
 
   
   </script>
+  <script src="/mesin-adms.js"></script>
 </body>
 </html>

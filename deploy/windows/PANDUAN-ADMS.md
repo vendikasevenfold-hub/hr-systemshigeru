@@ -102,7 +102,12 @@ Nama menu bisa sedikit berbeda tergantung versi firmware.
 ## 5. Setujui mesin
 
 Mesin yang baru tersambung tercatat sebagai **BELUM disetujui**. Scan-nya sudah tersimpan,
-tetapi belum dipakai Shigeru HR. Di VPS:
+tetapi belum dipakai Shigeru HR.
+
+**Lewat web (disarankan):** Shigeru HR → menu **Mesin ADMS** → klik **Atur** pada mesin →
+isi nama toko, pilih lokasi kerja, centang **Setujui mesin ini** → Simpan.
+
+**Atau lewat VPS:**
 
 ```powershell
 cd C:\shigeru-hr
@@ -112,8 +117,8 @@ node --env-file=.env scripts/adms.js approve CJDE123456 "Toko Mall ABC"
 
 Pastikan SN di daftar **sama dengan SN yang dilaporkan toko**. Jangan menyetujui SN yang tidak dikenal.
 
-Saat disetujui, server otomatis meminta mesin **mengirim ulang semua log sejak 1 Nov 2026**
-dan daftar nama karyawan.
+Saat disetujui, server otomatis meminta mesin **mengirim ulang semua log sejak 1 Nov 2026**,
+data user, dan sidik jari.
 
 ## 6. Ambil kembali data 11 Nov s.d. 9 Des
 
@@ -142,6 +147,47 @@ Ingat: **User ID di mesin harus sama dengan ID Karyawan** di Data Master Karyawa
 diabaikan, jadi `000202333` dianggap sama dengan `202333`.
 
 ---
+
+## Menu Mesin ADMS (web Shigeru HR)
+
+Buka lewat alamat Shigeru HR biasa (HTTPS, wajib login), **bukan** lewat port 8081.
+
+| Bagian | Fungsi |
+|---|---|
+| Daftar mesin | Status online/offline, SN, lokasi, IP, jumlah user & sidik jari, scan terakhir, perintah antre |
+| **Atur** | Nama mesin, lokasi kerja, setujui / batalkan persetujuan |
+| **Karyawan** | User di mesin: PIN, nama di mesin, nama di Data Master, hak akses, jumlah sidik jari, kartu |
+| **Tarik Data User dari Mesin** | Minta mesin mengirim ulang semua user & sidik jari (data di mesin tidak berubah) |
+| **Transfer ke Mesin Lain** | Centang karyawan → pilih mesin tujuan → **Salin** (tetap ada di mesin asal) atau **Pindah** (dihapus dari mesin asal setelah semua mesin tujuan berhasil) |
+| Kolom **Hak akses di mesin** | Karyawan biasa / Pendaftar / Admin / Super Admin |
+| **Riwayat Perintah** | Status setiap perintah: Antre, Terkirim, Berhasil, Gagal; tombol Batalkan / Kirim ulang |
+
+Hak akses di mesin:
+
+| Level | Bisa |
+|---|---|
+| Karyawan biasa | Hanya absen |
+| Pendaftar | Mendaftar / mengubah sidik jari karyawan |
+| Admin | Masuk menu pengaturan mesin, termasuk **Comm.** |
+| Super Admin | Semua menu |
+
+Menu yang bisa dibuka tiap level bisa sedikit berbeda menurut firmware. **Mesin tanpa Admin /
+Super Admin bisa dibuka menunya oleh siapa saja**; halaman Karyawan memberi peringatan bila begitu.
+
+Hak akses menu ini diatur di **Manajemen User → Hak Akses**, modul *Absensi - Mesin ADMS*
+(fitur: Kelola Mesin, Transfer Karyawan, Ubah Hak Akses di Mesin). Akun dengan akses lokasi
+terbatas hanya melihat mesin di lokasinya.
+
+Catatan:
+- Perintah dikirim saat mesin menghubungi server, kira-kira 1 perintah tiap 10 detik. Transfer
+  1 karyawan dengan 2 sidik jari = 3 perintah. Mesin yang offline menerima perintah saat online lagi.
+- Password mesin tidak ikut ditransfer; atur ulang di mesin tujuan bila karyawan memakai password.
+- **Uji dulu di 2 mesin** (salin 1 karyawan, lalu coba absen di mesin tujuan) sebelum transfer massal.
+  Firmware lama ada yang hanya menerima data user tanpa sidik jari; kalau begitu, karyawan daftar
+  ulang sidik jari di mesin tujuan.
+- Template sidik jari disimpan di database Shigeru HR (tabel `adms_fp`) untuk keperluan transfer,
+  tidak pernah ditampilkan di web maupun log. Template ini ikut masuk ke file backup database (tidak terenkripsi),
+  jadi jaga folder backup (`C:\shigeru-hr-backup`) dan salinannya sama ketatnya dengan data gaji.
 
 ## Perintah kelola mesin
 
