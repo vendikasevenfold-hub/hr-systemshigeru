@@ -173,3 +173,13 @@ test('lembur hari off: dihitung dari jam pertama dan tidak dihitung hadir', () =
   assert.strictEqual(g.getAbsensiRekap(1, 2026).find((r) => r.idKaryawan === 'OFF01').hariHadir, 2);
   g.deleteLemburData(d.id);
 });
+
+test('getKaryawanUntukLembur: data ringkas tanpa gaji, Nonaktif dilewati', () => {
+  g.saveMasterGajiKaryawan({ idKaryawan: 'LB01', nama: 'Tono', kodeLokasi: 'MMJ-GGP', jabatan: 'Crew', gajiPokok: 3000000 });
+  g.saveMasterGajiKaryawan({ idKaryawan: 'LB02', nama: 'Tini', kodeLokasi: 'MMJ-GGP', jabatan: 'Crew', statusAktif: 'Nonaktif' });
+  const list = g.getKaryawanUntukLembur('admin');
+  const tono = list.find((k) => k.idKaryawan === 'LB01');
+  assert.deepStrictEqual(Object.keys(tono).sort(), ['idKaryawan', 'jabatan', 'kodeLokasi', 'nama', 'outlet']);
+  assert.strictEqual(tono.jabatan, 'Crew');
+  assert.ok(!list.some((k) => k.idKaryawan === 'LB02'));
+});

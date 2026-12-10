@@ -341,6 +341,24 @@ function getAllowedLokasiForUser_(username) {
 
 
 
+/**
+ * Daftar karyawan ringkas untuk isi otomatis Form Lembur: hanya ID, nama, jabatan, dan outlet
+ * (tanpa gaji/rekening), karyawan Nonaktif dilewati, dan dibatasi akses lokasi user.
+ */
+function getKaryawanUntukLembur(username) {
+  const lokasiOk = getAllowedLokasiForUser_(String(username || "").trim()); // null = semua lokasi
+  const namaLokasi = {};
+  getLokasiKerjaList().forEach(function (l) { namaLokasi[String(l.kodeLokasi).trim()] = String(l.namaLokasi || "").trim(); });
+  return getMasterGajiKaryawan()
+    .filter(function (k) { return k.statusAktif !== "Nonaktif"; })
+    .filter(function (k) { return !lokasiOk || lokasiOk.kodes.indexOf(String(k.kodeLokasi).trim().toLowerCase()) !== -1; })
+    .map(function (k) {
+      const kode = String(k.kodeLokasi || "").trim();
+      return { idKaryawan: String(k.idKaryawan).trim(), nama: String(k.nama || "").trim(), jabatan: String(k.jabatan || "").trim(),
+               kodeLokasi: kode, outlet: namaLokasi[kode] || kode };
+    });
+}
+
 function getMasterData() {
   const locations = [];
   try {

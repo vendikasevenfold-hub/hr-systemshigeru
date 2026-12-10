@@ -747,14 +747,16 @@
       <form onsubmit="saveLembur(event)" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
           <div><label class="block text-xs font-medium text-slate-600 mb-1">Outlet / Penempatan</label><select id="ovtOutlet" required class="w-full border rounded-lg p-2 text-xs bg-slate-50"></select></div>
-          <div><label class="block text-xs font-medium text-slate-600 mb-1">Periode Lembur</label><input type="text" id="ovtPeriode" placeholder="September 2026" required class="w-full border rounded-lg p-2 text-xs"></div>
+          <div><label class="block text-xs font-medium text-slate-600 mb-1">Periode Lembur</label><input type="text" id="ovtPeriode" placeholder="Terisi dari Tanggal Lembur" required class="w-full border rounded-lg p-2 text-xs"></div>
         </div>
 
         <div class="grid grid-cols-3 gap-3">
-          <div><label class="block text-xs font-medium text-slate-600 mb-1">ID Karyawan</label><input type="text" id="ovtIdKaryawan" placeholder="EMP-XXXX" required class="w-full border rounded-lg p-2 text-xs"></div>
-          <div><label class="block text-xs font-medium text-slate-600 mb-1">Nama Karyawan</label><input type="text" id="ovtNamaKaryawan" required class="w-full border rounded-lg p-2 text-xs"></div>
+          <div><label class="block text-xs font-medium text-slate-600 mb-1">ID Karyawan</label><input type="text" id="ovtIdKaryawan" list="dlOvtId" autocomplete="off" placeholder="Ketik ID..." required oninput="ovtIsiKaryawan_('id')" class="w-full border rounded-lg p-2 text-xs"></div>
+          <div><label class="block text-xs font-medium text-slate-600 mb-1">Nama Karyawan</label><input type="text" id="ovtNamaKaryawan" list="dlOvtNama" autocomplete="off" placeholder="Ketik nama..." required oninput="ovtIsiKaryawan_('nama')" class="w-full border rounded-lg p-2 text-xs"></div>
           <div><label class="block text-xs font-medium text-slate-600 mb-1">Jabatan / Posisi</label><input type="text" id="ovtJabatan" required class="w-full border rounded-lg p-2 text-xs"></div>
         </div>
+        <datalist id="dlOvtId"></datalist><datalist id="dlOvtNama"></datalist>
+        <p id="ovtKaryawanInfo" class="text-[11px] text-slate-500 -mt-1">Ketik ID atau nama karyawan, lalu pilih dari daftar: nama, jabatan, dan outlet terisi otomatis.</p>
 
         <div>
         <label class="block text-xs font-medium text-slate-600 mb-1">Manager Approver <span class="text-red-500">*</span></label>
@@ -770,7 +772,7 @@
               <option value="Senin">Senin</option><option value="Selasa">Selasa</option><option value="Rabu">Rabu</option><option value="Kamis">Kamis</option><option value="Jumat">Jumat</option><option value="Sabtu">Sabtu</option><option value="Minggu">Minggu</option>
             </select>
           </div>
-          <div><label class="block text-xs font-medium text-slate-600 mb-1">Tanggal Lembur</label><input type="date" id="ovtTanggal" required class="w-full border rounded-lg p-2 text-xs"></div>
+          <div><label class="block text-xs font-medium text-slate-600 mb-1">Tanggal Lembur</label><input type="date" id="ovtTanggal" required onchange="ovtIsiTanggal_()" class="w-full border rounded-lg p-2 text-xs"></div>
         </div>
         <p class="text-[11px] text-slate-500 -mt-1">Lembur lewat tengah malam: isi tanggal saat karyawan <b>masuk</b>, bukan tanggal pulang.</p>
 
@@ -1318,7 +1320,59 @@ function saveLembur(e) {
   if (tabName === 'mesin-adms' && typeof loadMesinAdms === 'function') loadMesinAdms();
 }
 
-    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+      if (id === 'modalLembur') ovtMuatKaryawan_();
+    }
+
+    // ---- Isi otomatis Form Lembur dari Data Master Karyawan ----
+    let __ovtKaryawan = [];
+    const ovtEsc_ = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const ovtNormId_ = v => { const s = String(v || '').trim().toUpperCase(); return /^\d+$/.test(s) ? (s.replace(/^0+/, '') || '0') : s; };
+    function ovtMuatKaryawan_() {
+      google.script.run
+        .withFailureHandler(err => console.error('getKaryawanUntukLembur gagal:', err))
+        .withSuccessHandler(list => {
+          __ovtKaryawan = list || [];
+          document.getElementById('dlOvtId').innerHTML = __ovtKaryawan.map(k => `<option value="${ovtEsc_(k.idKaryawan)}">${ovtEsc_(k.nama)} - ${ovtEsc_(k.outlet)}</option>`).join('');
+          document.getElementById('dlOvtNama').innerHTML = __ovtKaryawan.map(k => `<option value="${ovtEsc_(k.nama)}">${ovtEsc_(k.idKaryawan)} - ${ovtEsc_(k.jabatan)} - ${ovtEsc_(k.outlet)}</option>`).join('');
+        })
+        .getKaryawanUntukLembur(currentUser ? currentUser.username : '');
+    }
+    /** Dari ID atau nama yang diketik/dipilih: isi ID, nama, jabatan, dan outlet bila cocok dengan tepat 1 karyawan. */
+    function ovtIsiKaryawan_(dari) {
+      const info = document.getElementById('ovtKaryawanInfo');
+      const v = document.getElementById(dari === 'id' ? 'ovtIdKaryawan' : 'ovtNamaKaryawan').value.trim();
+      if (!v) return;
+      const cocok = dari === 'id'
+        ? __ovtKaryawan.filter(k => ovtNormId_(k.idKaryawan) === ovtNormId_(v))
+        : __ovtKaryawan.filter(k => k.nama.toLowerCase() === v.toLowerCase());
+      if (cocok.length !== 1) {
+        info.textContent = cocok.length > 1 ? 'Ada ' + cocok.length + ' karyawan bernama sama: isi ID Karyawan untuk memastikan.'
+          : 'Ketik ID atau nama karyawan, lalu pilih dari daftar: nama, jabatan, dan outlet terisi otomatis.';
+        info.className = 'text-[11px] -mt-1 ' + (cocok.length > 1 ? 'text-amber-600' : 'text-slate-500');
+        return;
+      }
+      const k = cocok[0];
+      document.getElementById('ovtIdKaryawan').value = k.idKaryawan;
+      document.getElementById('ovtNamaKaryawan').value = k.nama;
+      document.getElementById('ovtJabatan').value = k.jabatan;
+      const outlet = document.getElementById('ovtOutlet');
+      if ([...outlet.options].some(o => o.value === k.outlet)) outlet.value = k.outlet;
+      info.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i>Terisi dari Data Master Karyawan: ' + ovtEsc_(k.nama) + ' (' + ovtEsc_(k.idKaryawan) + '), ' + ovtEsc_(k.jabatan) + ', ' + ovtEsc_(k.outlet) + '.';
+      info.className = 'text-[11px] -mt-1 text-emerald-600';
+    }
+    /** Dari Tanggal Lembur: isi Hari dan Periode (cutoff payroll 16 - 15: tgl 16 ke atas masuk periode bulan berikutnya). */
+    function ovtIsiTanggal_() {
+      const v = document.getElementById('ovtTanggal').value;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+      if (!m) return;
+      const tgl = new Date(+m[1], +m[2] - 1, +m[3]);
+      document.getElementById('ovtHari').value = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][tgl.getDay()];
+      const per = new Date(+m[1], +m[2] - 1 + (+m[3] >= 16 ? 1 : 0), 1);
+      const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      document.getElementById('ovtPeriode').value = bulan[per.getMonth()] + ' ' + per.getFullYear();
+    }
     function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
     function loadMasterData() {
