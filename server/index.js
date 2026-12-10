@@ -4,12 +4,15 @@
  *  - GET  /                 -> public/index.html (UI yang sama dengan versi Apps Script)
  *  - POST /api/run/:fungsi  -> menjalankan fungsi di Code.gs / Setup.gs (pengganti google.script.run)
  *  - GET  /healthz          -> cek kesehatan untuk Docker
+ *  Server ADMS (mesin finger) berjalan di worker thread & port terpisah bila ADMS_PORT diisi;
+ *  lihat server/adms.js dan server/adms-worker.js.
  */
 const path = require('path');
 const express = require('express');
 const { Workbook } = require('./workbook');
 const { loadGas, sessionOwner } = require('./gas-runtime');
 const { createStore, encodeChanges } = require('./store');
+const { startAdmsWorker } = require('./adms-worker');
 
 const PORT = Number(process.env.PORT) || 3000;
 // Di Docker: 0.0.0.0. Di VPS tanpa Docker: 127.0.0.1, supaya hanya Apache yang bisa menghubungi.
@@ -38,6 +41,7 @@ async function main() {
 
   const store = createStore(DATABASE_URL);
   await store.init();
+  const stopAdms = startAdmsWorker();
 
   const workbook = new Workbook();
   const jumlahSheet = await store.loadInto(workbook);
@@ -103,7 +107,7 @@ async function main() {
 
   const stop = async () => {
     server.close();
-    try { await saveChain; await store.pool.end(); } finally { process.exit(0); }
+    try { await stopAdms(); await saveChain; await store.pool.end(); } finally { process.exit(0); }
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

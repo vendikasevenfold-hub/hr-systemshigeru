@@ -28,8 +28,14 @@ services:
       SEED_ON_EMPTY: ${SEED_ON_EMPTY:-true}
       ADMS_BRIDGE_URL: ${ADMS_BRIDGE_URL:-}
       ADMS_BRIDGE_KEY: ${ADMS_BRIDGE_KEY:-}
+      ADMS_BRIDGE_PORT: ${ADMS_BRIDGE_PORT:-}
+      ADMS_PORT: ${ADMS_PORT:-}
+      ADMS_HOST: 0.0.0.0
+      ADMS_ALLOWED_SN: ${ADMS_ALLOWED_SN:-}
     ports:
       - "${APP_PORT:-3000}:3000"
+      # Penerima mesin finger ADMS (aktif bila ADMS_PORT diisi)
+      - "${ADMS_PORT:-8081}:${ADMS_PORT:-8081}"
     volumes:
       # Taruh file .xlsx hasil download Google Sheets di folder ./data-import untuk diimpor.
       - ./data-import:/import:ro

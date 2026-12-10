@@ -174,7 +174,8 @@ secara berkala (OneDrive kantor / NAS).
 
 ## 10. Firewall
 
-Tidak ada port baru yang perlu dibuka. Port 80/443 sudah dibuka untuk GLPI.
+Port 80/443 sudah dibuka untuk GLPI. Untuk mesin finger, buka **hanya port ADMS (8081)**, lihat
+[PANDUAN-ADMS.md](PANDUAN-ADMS.md). **Jangan pernah mematikan Windows Firewall secara keseluruhan.**
 Port **3100** (aplikasi) dan **5432** (database) hanya dipakai di dalam VPS. Jangan dibuka.
 
 ---
