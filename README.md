@@ -67,6 +67,14 @@ docker compose exec db pg_dump -U shigeru_hr shigeru_hr > backup.sql
 
 Lihat [deploy/windows/PANDUAN-VPS.md](deploy/windows/PANDUAN-VPS.md).
 
+## Server ADMS (mesin finger)
+
+Shigeru HR sekaligus menjadi server ADMS: mesin finger di toko mengirim scan langsung ke
+port `ADMS_PORT` (mis. 8081), disimpan di PostgreSQL (tabel `adms_*`), lalu dibaca menu
+**Absensi (ADMS)** lewat bridge lokal `/ping` dan `/scan` (format sama seperti
+`absensi_bridge.py` lama). Kelola mesin dengan `scripts/adms.js`. Panduan lengkap:
+[deploy/windows/PANDUAN-ADMS.md](deploy/windows/PANDUAN-ADMS.md).
+
 ## Catatan
 
 - Semua fungsi server wajib membawa token login yang sah (header `X-HR-Token`), kecuali
