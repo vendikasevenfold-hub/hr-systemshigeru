@@ -113,3 +113,63 @@ test('formatDate, nilai tanggal, dan encode/decode database', () => {
   sh.appendRow([d, new Date(1899, 11, 30, 8, 30), 5, false]);
   assert.deepStrictEqual(sh.getDataRange().getDisplayValues()[0], ['2026-01-05 07:03:09', '08:30', '5', 'FALSE']);
 });
+
+test('sesi absensi: lembur s.d. 02:00 lalu masuk lagi 14:00 = 2 sesi terpisah', () => {
+  const s = (w) => ({ employee_id: '000202333', nama: 'Uji', waktu: w });
+  const sesi = g.buildSesiAbsensi_([
+    s('2026-12-07 14:00:00'), s('2026-12-08 02:00:00'),
+    s('2026-12-08 14:00:00'), s('2026-12-08 22:00:00'),
+  ]);
+  assert.deepStrictEqual(sesi.map((x) => [x.tanggal, x.masuk, x.pulang]), [
+    ['2026-12-07', '14:00:00', '02:00:00 (+1)'],
+    ['2026-12-08', '14:00:00', '22:00:00'],
+  ]);
+  assert.deepStrictEqual(g.hitungLemburAdms_('14:00', '02:00'), { jam: 3, biaya: 30000 });
+});
+
+test('sesi absensi: istirahat, shift malam, dan lupa scan pulang', () => {
+  const s = (w) => ({ employee_id: '7', nama: 'Uji', waktu: w });
+  const ringkas = (list) => g.buildSesiAbsensi_(list.map(s)).map((x) => [x.tanggal, x.masuk, x.pulang]);
+  // scan istirahat di tengah shift tetap 1 sesi
+  assert.deepStrictEqual(ringkas(['2026-12-07 09:00:00', '2026-12-07 12:00:00', '2026-12-07 13:00:00', '2026-12-07 22:00:00']),
+    [['2026-12-07', '09:00:00', '22:00:00']]);
+  // shift malam 22:00-06:00 dua hari berturut-turut
+  assert.deepStrictEqual(ringkas(['2026-12-07 22:00:00', '2026-12-08 06:00:00', '2026-12-08 22:00:00', '2026-12-09 06:00:00']),
+    [['2026-12-07', '22:00:00', '06:00:00 (+1)'], ['2026-12-08', '22:00:00', '06:00:00 (+1)']]);
+  // lupa scan pulang: masuk 14:00, besok masuk 14:00 lagi -> scan tunggal + sesi baru
+  assert.deepStrictEqual(ringkas(['2026-12-07 14:00:00', '2026-12-08 14:00:00', '2026-12-08 22:00:00']),
+    [['2026-12-07', '14:00:00', ''], ['2026-12-08', '14:00:00', '22:00:00']]);
+});
+
+test('lembur hari off: dihitung dari jam pertama dan tidak dihitung hadir', () => {
+  const abs = wb.getSheetByName('AbsensiHarian');
+  abs.appendRow(['OFF01', 'Rina', 'MMJ-GGP', '2026-01-06', '08:00:00', '17:00:00', 'Hadir', 0, '', '', '']);
+  abs.appendRow(['OFF01', 'Rina', 'MMJ-GGP', '2026-01-07', '10:00:00', '13:05:00', 'Hadir', 0, '', '', '']);
+  const dasar = { outlet: 'GGP', periode: 'Jan 2026', idKaryawan: 'OFF01', namaKaryawan: 'Rina', jabatan: 'Crew', managerApproval: 'mgr1',
+    hari: 'Rabu', jamMasuk: '10:00', jamKeluar: '13:00', keterangan: 'penerimaan barang', createdBy: 'admin' };
+
+  // Tanpa jenis (data lama) = Hari Kerja: 3 jam < 9 jam -> 0
+  g.createLembur(Object.assign({}, dasar, { tglLembur: '2026-01-07' }));
+  let d = g.getLemburData('Admin', 'admin').find((x) => x.idKaryawan === 'OFF01');
+  assert.strictEqual(d.jenisLembur, 'Hari Kerja');
+  assert.strictEqual(d.totalJam, 0);
+  assert.strictEqual(g.getAbsensiRekap(1, 2026).find((r) => r.idKaryawan === 'OFF01').hariHadir, 2);
+  g.deleteLemburData(d.id);
+
+  // Hari Off: 10:00-13:05 = 3 jam lembur, hari itu tidak dihitung hadir
+  g.createLembur(Object.assign({}, dasar, { tglLembur: '2026-01-07', jenisLembur: 'Hari Off' }));
+  d = g.getLemburData('Admin', 'admin').find((x) => x.idKaryawan === 'OFF01');
+  assert.strictEqual(d.jenisLembur, 'Hari Off');
+  assert.strictEqual(d.totalJam, 3);
+  assert.strictEqual(d.totalBiaya, 30000);
+  const rekap = g.getAbsensiRekap(1, 2026).find((r) => r.idKaryawan === 'OFF01');
+  assert.strictEqual(rekap.hariHadir, 1);
+  assert.strictEqual(rekap.hariLemburOff, 1);
+  assert.deepStrictEqual(g.getAbsensiDetail('OFF01', 1, 2026).map((x) => x.status), ['Hadir', 'Lembur Hari Off']);
+  assert.strictEqual(wb.getSheetByName('PermintaanLembur').getRange(1, 21).getValue(), 'Jenis Lembur');
+
+  // Ditolak -> hari itu kembali dihitung hadir
+  g.updateOvertimeStatus(d.id, 'Ditolak', 'mgr1', 'bukan lembur');
+  assert.strictEqual(g.getAbsensiRekap(1, 2026).find((r) => r.idKaryawan === 'OFF01').hariHadir, 2);
+  g.deleteLemburData(d.id);
+});

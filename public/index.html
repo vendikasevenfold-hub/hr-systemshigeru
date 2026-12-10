@@ -772,6 +772,16 @@
           </div>
           <div><label class="block text-xs font-medium text-slate-600 mb-1">Tanggal Lembur</label><input type="date" id="ovtTanggal" required class="w-full border rounded-lg p-2 text-xs"></div>
         </div>
+        <p class="text-[11px] text-slate-500 -mt-1">Lembur lewat tengah malam: isi tanggal saat karyawan <b>masuk</b>, bukan tanggal pulang.</p>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Jenis Lembur <span class="text-red-500">*</span></label>
+          <select id="ovtJenisLembur" required class="w-full border rounded-lg p-2 text-xs bg-slate-50">
+            <option value="Hari Kerja">Lembur Hari Kerja &ndash; dihitung setelah 9 jam kerja</option>
+            <option value="Hari Off">Lembur Hari Off / Libur &ndash; dihitung dari jam pertama (mis. penerimaan barang)</option>
+          </select>
+          <p class="text-[11px] text-slate-500 mt-1">Hari Off: hari itu tidak dihitung hari hadir (gaji harian), seluruh jam finger dibayar sebagai lembur.</p>
+        </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div><label class="block text-xs font-medium text-slate-600 mb-1">Jam Masuk (Jadwal)</label><input type="time" id="ovtJamMasuk" required class="w-full border rounded-lg p-2 text-xs"></div>
@@ -1077,6 +1087,7 @@ function saveLembur(e) {
     jamMasuk: document.getElementById('ovtJamMasuk').value,
     jamKeluar: document.getElementById('ovtJamKeluar').value,
     keterangan: document.getElementById('ovtKeterangan').value,
+    jenisLembur: document.getElementById('ovtJenisLembur').value,
     createdBy: currentUser ? currentUser.username : ''
   };
 
@@ -1466,12 +1477,13 @@ function renderLemburTable(list) {
         <td class="px-4 py-3">
           <div class="font-medium text-slate-800">${item.hariTanggal}</div>
           <div class="text-[11px] text-slate-500"><i class="fa-regular fa-clock mr-1"></i>${item.jadwalJam}</div>
+          ${item.jenisLembur === 'Hari Off' ? '<span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-100 text-violet-800">Lembur Hari Off</span>' : ''}
         </td>
         <td class="px-4 py-3">
           <div class="max-w-[180px] truncate text-slate-700" title="${item.keterangan}">${item.keterangan}</div>
         </td>
         <td class="px-4 py-3">${statusBadge}</td>
-        <td class="px-4 py-3 font-medium text-slate-700">${item.realisasiJam || '-'}${item.sumber === 'ADMS' ? '<div class="text-[10px] font-normal text-indigo-500"><i class="fa-solid fa-fingerprint mr-1"></i>Finger ADMS &minus; 9 jam kerja</div>' : ''}</td>
+        <td class="px-4 py-3 font-medium text-slate-700">${item.realisasiJam || '-'}${item.sumber === 'ADMS' ? '<div class="text-[10px] font-normal text-indigo-500"><i class="fa-solid fa-fingerprint mr-1"></i>' + (item.jenisLembur === 'Hari Off' ? 'Finger ADMS, hari off: dari jam pertama' : 'Finger ADMS &minus; 9 jam kerja') + '</div>' : ''}</td>
         <td class="px-4 py-3 font-semibold text-slate-800">${item.totalJam ? item.totalJam + ' Jam' : '-'}</td>
         <td class="px-4 py-3 font-semibold text-emerald-700 col-biaya">${formattedBiaya}</td>
         <td class="px-4 py-3 text-center">${actionButtons}</td>
@@ -1708,7 +1720,7 @@ async function exportLemburExcel(e) {
         const u = String(x.status || '').toUpperCase();
         const stTxt = (u.includes('SETUJU') || u.includes('APPROV')) ? 'Disetujui' : (u.includes('TOLAK') || u.includes('REJECT')) ? 'Ditolak' : (u.includes('HRD') ? 'Pending HRD' : 'Pending Manager');
         sj += x.jam; sb += x.biaya;
-        [i + 1, tglTxt, x.id, x.jadwalJam, x.keterangan === '-' ? '' : x.keterangan, stTxt, x.realisasiJam === '-' ? '' : x.realisasiJam, x.jam, x.biaya].forEach((v, ci) => {
+        [i + 1, tglTxt, x.id, x.jadwalJam + (x.jenisLembur === 'Hari Off' ? ' (Hari Off)' : ''), x.keterangan === '-' ? '' : x.keterangan, stTxt, x.realisasiJam === '-' ? '' : x.realisasiJam, x.jam, x.biaya].forEach((v, ci) => {
           const cell = wd.getCell(r, ci + 1); cell.value = v; cell.border = border; cell.font = { size: 10 };
           cell.alignment = { horizontal: ci === 8 ? 'right' : (ci === 1 || ci === 4 ? 'left' : 'center'), vertical: 'middle', wrapText: ci === 4 };
           if (ci === 8) cell.numFmt = rpFmt;
