@@ -341,6 +341,24 @@ function getAllowedLokasiForUser_(username) {
 
 
 
+/**
+ * Daftar karyawan ringkas untuk isi otomatis Form Lembur: hanya ID, nama, jabatan, dan outlet
+ * (tanpa gaji/rekening), karyawan Nonaktif dilewati, dan dibatasi akses lokasi user.
+ */
+function getKaryawanUntukLembur(username) {
+  const lokasiOk = getAllowedLokasiForUser_(String(username || "").trim()); // null = semua lokasi
+  const namaLokasi = {};
+  getLokasiKerjaList().forEach(function (l) { namaLokasi[String(l.kodeLokasi).trim()] = String(l.namaLokasi || "").trim(); });
+  return getMasterGajiKaryawan()
+    .filter(function (k) { return k.statusAktif !== "Nonaktif"; })
+    .filter(function (k) { return !lokasiOk || lokasiOk.kodes.indexOf(String(k.kodeLokasi).trim().toLowerCase()) !== -1; })
+    .map(function (k) {
+      const kode = String(k.kodeLokasi || "").trim();
+      return { idKaryawan: String(k.idKaryawan).trim(), nama: String(k.nama || "").trim(), jabatan: String(k.jabatan || "").trim(),
+               kodeLokasi: kode, outlet: namaLokasi[kode] || kode };
+    });
+}
+
 function getMasterData() {
   const locations = [];
   try {
@@ -379,7 +397,8 @@ function getLemburList() {
       keterangan: data[i][12] || "-",
       statusApproval: data[i][13],
       catatanManager: data[i][14],
-      createdBy: data[i][19] || ""
+      createdBy: data[i][19] || "",
+      jenisLembur: normJenisLembur_(data[i][20])
     });
   }
   return result;
@@ -414,8 +433,10 @@ function createLembur(data) {
     "",
     "0",
     "Rp 0",
-    data.createdBy || ""
+    data.createdBy || "",
+    normJenisLembur_(data.jenisLembur)
   ]);
+  if (!sheet.getRange(1, 21).getValue()) sheet.getRange(1, 20, 1, 2).setValues([["Dibuat Oleh", "Jenis Lembur"]]);
 
   return { success: true, message: "Pengajuan lembur berhasil dibuat." };
   } finally { lockC.releaseLock(); }
@@ -468,8 +489,33 @@ function perbaikiIdLemburDuplikat() {
 
 
 // ---------------- REALISASI LEMBUR DARI ADMS (finger) ----------------
-// Realisasi = (jam pulang - jam masuk finger ADMS) - 9 jam kerja; pembulatan per jam (sisa >= 31 menit naik).
+// Jenis "Hari Kerja": realisasi = (jam pulang - jam masuk finger ADMS) - 9 jam kerja.
+// Jenis "Hari Off"  : karyawan masuk di hari off/libur (mis. penerimaan barang), seluruh durasi finger = lembur.
+// Pembulatan per jam (sisa >= 31 menit naik).
 const JAM_KERJA_NORMAL_MENIT_ = 9 * 60;
+const JENIS_LEMBUR_HARI_KERJA_ = "Hari Kerja";
+const JENIS_LEMBUR_HARI_OFF_ = "Hari Off";
+const STATUS_ABSEN_LEMBUR_OFF_ = "Lembur Hari Off";
+
+/** Kosong / data lama = "Hari Kerja"; teks apa pun yang mengandung "off" atau "libur" = "Hari Off". */
+function normJenisLembur_(v) {
+  return /off|libur/i.test(String(v || "")) ? JENIS_LEMBUR_HARI_OFF_ : JENIS_LEMBUR_HARI_KERJA_;
+}
+
+/**
+ * Set "badge|yyyy-MM-dd" untuk pengajuan lembur Hari Off yang tidak ditolak. Hari itu adalah hari off
+ * karyawan, jadi finger-nya dibayar sebagai lembur dan TIDAK ikut dihitung hari hadir (gaji harian).
+ */
+function loadTglLemburHariOff_() {
+  const set = {};
+  getLemburList().forEach(function (it) {
+    if (it.jenisLembur !== JENIS_LEMBUR_HARI_OFF_) return;
+    if (/tolak|reject/i.test(String(it.statusApproval || ""))) return;
+    const tgl = String(it.tglLembur || "").substring(0, 10);
+    if (it.idKaryawan && tgl) set[normBadge_(it.idKaryawan) + "|" + tgl] = true;
+  });
+  return set;
+}
 
 function loadAdmsHarianMap_() {
   const map = {};
@@ -484,12 +530,13 @@ function loadAdmsHarianMap_() {
   return map;
 }
 
-function hitungLemburAdms_(masuk, pulang) {
+function hitungLemburAdms_(masuk, pulang, jenisLembur) {
   if (!/^\d{1,2}:\d{2}$/.test(masuk) || !/^\d{1,2}:\d{2}$/.test(pulang)) return null;
   const m1 = timeStringToMinutes_(masuk);
   let m2 = timeStringToMinutes_(pulang);
   if (m2 < m1) m2 += 24 * 60;
-  const lebih = (m2 - m1) - JAM_KERJA_NORMAL_MENIT_;
+  const potong = normJenisLembur_(jenisLembur) === JENIS_LEMBUR_HARI_OFF_ ? 0 : JAM_KERJA_NORMAL_MENIT_;
+  const lebih = (m2 - m1) - potong;
   const jam = lebih > 0 ? Math.floor(lebih / 60) + ((lebih % 60) >= 31 ? 1 : 0) : 0;
   return { jam: jam, biaya: jam * 10000 };
 }
@@ -498,7 +545,7 @@ function hitungLemburAdms_(masuk, pulang) {
 function resolveRealisasiLembur_(item, admsMap) {
   const a = admsMap[String(item.idKaryawan).trim() + "|" + String(item.tglLembur || "").substring(0, 10)];
   if (a && a.masuk && a.pulang) {
-    const calc = hitungLemburAdms_(a.masuk, a.pulang);
+    const calc = hitungLemburAdms_(a.masuk, a.pulang, item.jenisLembur);
     if (calc) return { jamText: a.masuk + " - " + a.pulang, jam: calc.jam, biaya: calc.biaya, sumber: "ADMS" };
   }
   return { jamText: "-", jam: 0, biaya: 0, sumber: "" };
@@ -561,6 +608,7 @@ function getLemburData(userRole, username) {
         totalJam: totalJam,
         totalBiaya: totalBiaya,
         sumber: rr.sumber,
+        jenisLembur: item.jenisLembur,
         createdBy: item.createdBy
       };
     });
@@ -1625,6 +1673,7 @@ function mergeAdmsIntoInputHarian_(idKaryawan, bulan, tahun, inputBy) {
     .filter(function (r) { return r.id === id && r.bulan === Number(bulan) && r.tahun === Number(tahun); })
     .forEach(function (r) { byTgl[r.tanggal] = { tanggal: r.tanggal, status: r.status, terlambat: r.terlambat, pulangCepat: r.pulangCepat, event: r.event, dinas: r.dinas, ph: r.ph }; });
   adms.forEach(function (a) {
+    if (a.status === STATUS_ABSEN_LEMBUR_OFF_) return; // hari off dilemburkan: bukan hari hadir
     const cur = byTgl[a.tanggal] || { tanggal: a.tanggal, status: "", terlambat: false, pulangCepat: false, event: false, dinas: false, ph: false };
     if (!cur.status) { cur.status = "Hadir"; if (a.status === "Terlambat") cur.terlambat = true; }
     byTgl[a.tanggal] = cur;
@@ -1685,9 +1734,10 @@ function testKoneksiADMS() {
  * Scan dikelompokkan menjadi SESI kerja, bukan per tanggal kalender, sehingga shift malam yang
  * melewati tengah malam tetap satu baris (tanggal = tanggal masuk, jam pulang diberi tanda "(+1)").
  *  - Scan berjarak < 5 menit dianggap tap ganda dan diabaikan.
- *  - Sesi baru dimulai bila jeda antar scan > PayrollSettings "AbsensiJedaSesiJam" (default 14 jam).
- *  - Sesi yang melebihi "AbsensiMaxDurasiJam" (default 16 jam, mis. pulang malam lalu masuk pagi)
- *    dianggap ambigu dan dipecah per tanggal kalender.
+ *  - Pemisah sesi = lama sesi dihitung dari scan MASUK: scan yang lebih dari PayrollSettings
+ *    "AbsensiMaxDurasiJam" (default 16 jam) setelah scan masuk menjadi scan masuk sesi berikutnya.
+ *    Contoh: masuk 14:00, lembur pulang 02:00 (12 jam, 1 sesi); masuk lagi 14:00 esoknya (24 jam) = sesi baru.
+ *  - Sesi baru juga dimulai bila jeda antar scan > "AbsensiJedaSesiJam" (default 14 jam).
  *  - Sesi dengan 1 scan = "Scan Tunggal": tetap dihitung hadir (bukan 0 jam kerja), jam masuk/pulang
  *    dikosongkan sesuai jenis scan-nya, dan tidak dianggap terlambat kecuali jelas scan masuk HO.
  * Baris lama di rentang tanggal yang sama dihapus dulu (idempotent).
@@ -1867,21 +1917,13 @@ function buildSesiAbsensi_(scans) {
       result.push({ employeeId: byEmp[id].rawId, nama: nama, tanggal: f.str.substring(0, 10), masuk: f.str.substring(11, 19), pulang: pulang, tunggal: tunggal,
                     mesinMasuk: f.m || "", mesinPulang: tunggal ? "" : (l.m || "") });
     };
-    const tutup = grup => {
-      if (!grup) return;
-      if (grup.length > 1 && grup[grup.length - 1].t - grup[0].t > maxMs) {
-        const per = {};
-        grup.forEach(s => { const k = s.str.substring(0, 10); (per[k] = per[k] || []).push(s); });
-        Object.keys(per).sort().forEach(k => mk(per[k]));
-      } else {
-        mk(grup);
-      }
-    };
+    const tutup = grup => { if (grup) mk(grup); };
 
     let cur = null, lastT = 0;
     byEmp[id].list.sort((a, b) => a.t - b.t).forEach(s => {
       if (cur && s.t - lastT < dupMs) return; // tap ganda
-      if (!cur || s.t - lastT > jedaMs) { tutup(cur); cur = [s]; } else { cur.push(s); }
+      // Sesi baru: belum ada sesi, jeda terlalu panjang, atau sudah lewat batas lama sesi sejak scan masuk
+      if (!cur || s.t - lastT > jedaMs || s.t - cur[0].t > maxMs) { tutup(cur); cur = [s]; } else { cur.push(s); }
       lastT = s.t;
     });
     tutup(cur);
@@ -1925,6 +1967,7 @@ function getAbsensiRekap(bulan, tahun) {
   const data = sheet.getDataRange().getValues();
 
   const rekapMap = {};
+  const lemburOff = loadTglLemburHariOff_();
   for (let i = 1; i < data.length; i++) {
     const tglStr = tglKeStr_(data[i][3]);
     if (tglStr < range.mulai || tglStr > range.selesai) continue;
@@ -1933,9 +1976,11 @@ function getAbsensiRekap(bulan, tahun) {
     if (!rekapMap[idKaryawan]) {
       rekapMap[idKaryawan] = {
         idKaryawan: idKaryawan, nama: data[i][1], kodeLokasi: data[i][2],
-        hariHadir: 0, hariTerlambat: 0, totalMenitTerlambat: 0, hariScanTunggal: 0
+        hariHadir: 0, hariTerlambat: 0, totalMenitTerlambat: 0, hariScanTunggal: 0, hariLemburOff: 0
       };
     }
+    // Masuk di hari off untuk lembur (mis. penerimaan barang): dibayar lewat lembur, bukan hari hadir
+    if (lemburOff[normBadge_(idKaryawan) + "|" + tglStr]) { rekapMap[idKaryawan].hariLemburOff++; continue; }
     rekapMap[idKaryawan].hariHadir++;
     if (data[i][6] === "Scan Tunggal") rekapMap[idKaryawan].hariScanTunggal++;
     if (data[i][6] === "Terlambat") {
@@ -1958,13 +2003,15 @@ function getAbsensiDetail(idKaryawan, bulan, tahun) {
   const range = getPayrollPeriodeRange_(bulan, tahun);
   const data = sheet.getDataRange().getValues();
   const result = [];
+  const lemburOff = loadTglLemburHariOff_();
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() !== String(idKaryawan).trim()) continue;
     const tglStr = tglKeStr_(data[i][3]);
     if (tglStr < range.mulai || tglStr > range.selesai) continue;
+    const off = !!lemburOff[normBadge_(idKaryawan) + "|" + tglStr];
     result.push({
       tanggal: tglStr, jamMasuk: jamKeStr_(data[i][4]), jamPulang: jamKeStr_(data[i][5]),
-      status: data[i][6], terlambatMenit: Number(data[i][7]) || 0
+      status: off ? STATUS_ABSEN_LEMBUR_OFF_ : data[i][6], terlambatMenit: off ? 0 : (Number(data[i][7]) || 0)
     });
   }
   return result.sort((a, b) => a.tanggal.localeCompare(b.tanggal));

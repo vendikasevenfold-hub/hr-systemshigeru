@@ -35,7 +35,7 @@ function setupDatabase() {
       "ID Karyawan", "Nama Karyawan", "Jabatan/Posisi", "Manager Approval",
       "Hari", "Tanggal Lembur", "Jam Masuk (Jadwal)", "Jam Keluar (Jadwal)",
       "Keterangan", "Status Approval", "Catatan Manager", "Realisasi Mulai", "Realisasi Selesai",
-      "Total Jam Lembur", "Total Biaya Lembur"
+      "Total Jam Lembur", "Total Biaya Lembur", "Dibuat Oleh", "Jenis Lembur"
     ]);
   }
 
