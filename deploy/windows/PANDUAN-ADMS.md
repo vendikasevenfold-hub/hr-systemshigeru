@@ -156,11 +156,12 @@ Buka lewat alamat Shigeru HR biasa (HTTPS, wajib login), **bukan** lewat port 80
 |---|---|
 | Daftar mesin | Status online/offline, SN, lokasi, IP, jumlah user & sidik jari, scan terakhir, perintah antre |
 | **Atur** | Nama mesin, lokasi kerja, setujui / batalkan persetujuan |
-| **Karyawan** | User di mesin: PIN, nama di mesin, nama di Data Master, hak akses, jumlah sidik jari, kartu |
+| **Detail** → tab **Absensi** | Siapa saja yang absen di mesin itu pada 1 tanggal (default hari ini, diperbarui otomatis): scan pertama, terakhir, semua jam scan, dan label *beda lokasi* bila lokasi karyawan di Data Master tidak sama dengan lokasi mesin |
+| **Detail** → tab **Karyawan di Mesin** | User di mesin: PIN, nama di mesin, nama di Data Master, hak akses, jumlah sidik jari, kartu |
 | **Tarik Data User dari Mesin** | Minta mesin mengirim ulang semua user & sidik jari (data di mesin tidak berubah) |
 | **Transfer ke Mesin Lain** | Centang karyawan → pilih mesin tujuan → **Salin** (tetap ada di mesin asal) atau **Pindah** (dihapus dari mesin asal setelah semua mesin tujuan berhasil) |
 | Kolom **Hak akses di mesin** | Karyawan biasa / Pendaftar / Admin / Super Admin |
-| **Riwayat Perintah** | Status setiap perintah: Antre, Terkirim, Berhasil, Gagal; tombol Batalkan / Kirim ulang |
+| **Riwayat Perintah** | Status setiap perintah: Antre, Terkirim, Berhasil, Gagal; tombol Batalkan / Kirim ulang. `CHECK` langsung dianggap berhasil begitu terkirim karena mesin tidak menjawabnya |
 
 Hak akses di mesin:
 

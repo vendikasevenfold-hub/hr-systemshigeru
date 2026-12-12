@@ -472,7 +472,7 @@
     </div>
   </div>
   <div class="flex flex-wrap gap-2 text-xs">
-    <input id="mkCari" oninput="renderMasterKaryawan()" placeholder="Cari nama / ID / jabatan..." class="border rounded-lg px-3 py-2 w-64">
+    <input id="mkCari" oninput="renderMasterKaryawan()" placeholder="Cari nama / ID / jabatan / lokasi..." class="border rounded-lg px-3 py-2 w-64">
     <select id="mkLokasi" onchange="renderMasterKaryawan()" class="border rounded-lg px-3 py-2"></select>
     <select id="mkAktif" onchange="renderMasterKaryawan()" class="border rounded-lg px-3 py-2"><option value="">Semua status</option><option value="Aktif">Aktif</option><option value="Nonaktif">Nonaktif</option><option value="Menunggu Data">Menunggu Data</option></select>
     <button onclick="sinkronKaryawanBaruUI()" class="bg-brand-500 hover:bg-brand-600 text-white font-semibold px-4 py-2 rounded-lg transition"><i class="fa-solid fa-user-plus mr-1"></i>Tarik Karyawan Baru</button>
@@ -625,38 +625,78 @@
   </div>
 
   <div id="panelUserMesin" class="hidden bg-white rounded-xl shadow-sm border border-slate-200">
-    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b bg-slate-50 rounded-t-xl">
-      <div>
-        <div class="text-sm font-bold text-slate-900">Karyawan di mesin: <span id="umJudul"></span></div>
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 border-b bg-slate-50 rounded-t-xl">
+      <div class="pb-2">
+        <div class="text-sm font-bold text-slate-900">Mesin: <span id="umJudul"></span></div>
+        <div class="text-[11px] text-slate-500" id="umLokasiMesin"></div>
+      </div>
+      <div class="flex gap-1 self-end text-xs font-semibold">
+        <button id="umTabBtnAbsen" onclick="tabPanelMesin('absen')" class="px-4 py-2 rounded-t-lg border border-b-0">Absensi</button>
+        <button id="umTabBtnKaryawan" onclick="tabPanelMesin('karyawan')" class="px-4 py-2 rounded-t-lg border border-b-0">Karyawan di Mesin</button>
+      </div>
+    </div>
+
+    <!-- Tab Absensi: siapa saja yang absen di mesin ini pada tanggal terpilih -->
+    <div id="umTabAbsen">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b">
+        <div class="text-[11px] text-slate-500" id="raInfo"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="geserTanggalAbsenMesin(-1)" title="Hari sebelumnya" class="border rounded-lg px-2 py-2 text-xs hover:bg-slate-50"><i class="fa-solid fa-chevron-left"></i></button>
+          <input type="date" id="raTanggal" onchange="loadAbsenMesin()" class="border rounded-lg px-3 py-1.5 text-xs">
+          <button onclick="geserTanggalAbsenMesin(1)" title="Hari berikutnya" class="border rounded-lg px-2 py-2 text-xs hover:bg-slate-50"><i class="fa-solid fa-chevron-right"></i></button>
+          <button onclick="setHariIniAbsenMesin()" class="border rounded-lg px-3 py-2 text-xs hover:bg-slate-50">Hari ini</button>
+          <input type="text" id="raCari" oninput="renderAbsenMesin()" placeholder="Cari PIN / nama" class="border rounded-lg px-3 py-2 text-xs w-44">
+        </div>
+      </div>
+      <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+            <tr>
+              <th class="px-3 py-2 text-left">PIN / ID</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Lokasi di Data Master</th>
+              <th class="px-3 py-2 text-left">Scan pertama</th><th class="px-3 py-2 text-left">Scan terakhir</th><th class="px-3 py-2 text-left">Semua scan</th>
+            </tr>
+          </thead>
+          <tbody id="tblAbsenMesinBody"></tbody>
+        </table>
+      </div>
+      <div class="px-4 py-2 text-[10px] text-slate-500 border-t">
+        Data mentah dari mesin per tanggal kalender (shift malam yang pulang lewat tengah malam tercatat di 2 tanggal).
+        Label <span class="px-1 rounded bg-amber-100 text-amber-800">beda lokasi</span> = lokasi di Data Master tidak sama dengan lokasi mesin ini.
+      </div>
+    </div>
+
+    <!-- Tab Karyawan: user yang terdaftar di mesin -->
+    <div id="umTabKaryawan" class="hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b">
         <div class="text-[11px] text-slate-500" id="umInfo"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="text" id="umCari" oninput="renderUserMesin()" placeholder="Cari PIN / nama" class="border rounded-lg px-3 py-2 text-xs w-48">
+          <button id="btnUmTarik" onclick="tarikUserMesin()" class="bg-white border hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg">
+            <i class="fa-solid fa-download mr-1"></i>Tarik Data User dari Mesin
+          </button>
+          <button id="btnUmTransfer" onclick="openTransferMesin()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+            <i class="fa-solid fa-right-left mr-1"></i>Transfer ke Mesin Lain (<span id="umJumlahPilih">0</span>)
+          </button>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input type="text" id="umCari" oninput="renderUserMesin()" placeholder="Cari PIN / nama" class="border rounded-lg px-3 py-2 text-xs w-48">
-        <button id="btnUmTarik" onclick="tarikUserMesin()" class="bg-white border hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg">
-          <i class="fa-solid fa-download mr-1"></i>Tarik Data User dari Mesin
-        </button>
-        <button id="btnUmTransfer" onclick="openTransferMesin()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
-          <i class="fa-solid fa-right-left mr-1"></i>Transfer ke Mesin Lain (<span id="umJumlahPilih">0</span>)
-        </button>
+      <div class="px-4 py-2 text-[11px] text-amber-700 bg-amber-50 border-b" id="umPeringatanAdmin" style="display:none"></div>
+      <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
+            <tr>
+              <th class="px-3 py-2 text-left"><input type="checkbox" id="umPilihSemua" onchange="pilihSemuaUserMesin(this.checked)"></th>
+              <th class="px-3 py-2 text-left">PIN / ID</th><th class="px-3 py-2 text-left">Nama di mesin</th><th class="px-3 py-2 text-left">Data Master Karyawan</th>
+              <th class="px-3 py-2 text-left">Hak akses di mesin</th><th class="px-3 py-2 text-right">Sidik jari</th><th class="px-3 py-2 text-center">Kartu</th>
+            </tr>
+          </thead>
+          <tbody id="tblUserMesinBody"></tbody>
+        </table>
       </div>
-    </div>
-    <div class="px-4 py-2 text-[11px] text-amber-700 bg-amber-50 border-b" id="umPeringatanAdmin" style="display:none"></div>
-    <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
-      <table class="w-full text-xs">
-        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
-          <tr>
-            <th class="px-3 py-2 text-left"><input type="checkbox" id="umPilihSemua" onchange="pilihSemuaUserMesin(this.checked)"></th>
-            <th class="px-3 py-2 text-left">PIN / ID</th><th class="px-3 py-2 text-left">Nama di mesin</th><th class="px-3 py-2 text-left">Data Master Karyawan</th>
-            <th class="px-3 py-2 text-left">Hak akses di mesin</th><th class="px-3 py-2 text-right">Sidik jari</th><th class="px-3 py-2 text-center">Kartu</th>
-          </tr>
-        </thead>
-        <tbody id="tblUserMesinBody"></tbody>
-      </table>
-    </div>
-    <div class="px-4 py-2 text-[10px] text-slate-500 border-t">
-      <b>Hak akses:</b> Karyawan biasa = hanya absen &middot; Pendaftar = bisa mendaftar/ubah sidik jari karyawan &middot;
-      Admin = bisa masuk menu pengaturan mesin termasuk <b>Comm.</b> &middot; Super Admin = semua menu.
-      Menu yang bisa dibuka tiap level bisa sedikit berbeda menurut firmware.
+      <div class="px-4 py-2 text-[10px] text-slate-500 border-t">
+        <b>Hak akses:</b> Karyawan biasa = hanya absen &middot; Pendaftar = bisa mendaftar/ubah sidik jari karyawan &middot;
+        Admin = bisa masuk menu pengaturan mesin termasuk <b>Comm.</b> &middot; Super Admin = semua menu.
+        Menu yang bisa dibuka tiap level bisa sedikit berbeda menurut firmware.
+      </div>
     </div>
   </div>
 
@@ -2661,12 +2701,14 @@ function savePermissionsChanges() {
       const kode = String(k.kodeLokasi).trim();
       const g = groups[kode] || (groups[kode] = { nama: 'Kode lokasi tidak terdaftar', tipe: '', all: [], rows: [] });
       g.all.push(k);
-      const hay = [k.idKaryawan, k.nama, k.jabatan].join(' ').toLowerCase();
+      const hay = [k.idKaryawan, k.nama, k.jabatan, kode, g.nama].join(' ').toLowerCase(); // termasuk kode & nama lokasi
       if ((!q || hay.includes(q)) && (!fAktif || k.statusAktif === fAktif)) { g.rows.push(k); total++; }
     });
     const html = Object.keys(groups).sort().filter(kode => !fLok || kode === fLok).map(kode => {
       const g = groups[kode];
-      if ((q || fAktif) && !g.rows.length) return '';
+      // Lokasi yang kode/namanya cocok dengan pencarian tetap tampil walau belum ada karyawan
+      const lokasiCocok = q && (kode + ' ' + g.nama).toLowerCase().includes(q);
+      if ((q || fAktif) && !g.rows.length && !(lokasiCocok && !fAktif)) return '';
       const aktif = g.all.filter(k => k.statusAktif === 'Aktif').length;
       const rows = g.rows.slice().sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(k => `
         <tr class="border-b hover:bg-slate-50">
@@ -3636,5 +3678,6 @@ function savePermissionsChanges() {
   
   </script>
   <script src="/mesin-adms.js"></script>
+  <script src="/cari-lokasi.js"></script>
 </body>
 </html>

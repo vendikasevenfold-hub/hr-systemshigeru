@@ -4,7 +4,7 @@
  * Semua teks dari mesin (nama user, alias) di-escape sebelum ditampilkan.
  */
 (function () {
-  var st = { devices: [], lokasi: [], privilege: {}, akses: {}, sn: null, users: [], pilih: {}, timer: null };
+  var st = { devices: [], lokasi: [], privilege: {}, akses: {}, sn: null, users: [], pilih: {}, timer: null, tab: 'absen', absen: null };
 
   function esc(v) {
     return String(v === null || v === undefined ? '' : v)
@@ -45,7 +45,7 @@
     api('GET', '/devices').then(function (r) {
       st.devices = r.devices; st.lokasi = r.lokasi; st.privilege = r.privilege; st.akses = r.akses;
       renderMesin();
-      if (st.sn && cariMesin(st.sn)) muatUserMesin(st.sn, true); else tutupPanelUser();
+      if (st.sn && cariMesin(st.sn)) { muatUserMesin(st.sn, true); loadAbsenMesin(true); } else tutupPanelUser();
       loadPerintahMesin();
     }).catch(function (err) {
       document.getElementById('tblMesinAdmsBody').innerHTML =
@@ -57,6 +57,8 @@
         if (!tabTerlihat()) return;
         api('GET', '/devices').then(function (r) { st.devices = r.devices; renderMesin(); }).catch(function () { /* abaikan */ });
         loadPerintahMesin();
+        // Absensi hari ini ikut diperbarui supaya scan baru langsung terlihat
+        if (st.sn && st.tab === 'absen' && document.getElementById('raTanggal').value === hariIni()) loadAbsenMesin(true);
       }, 15000);
     }
   };
@@ -74,7 +76,7 @@
       var setuju = d.approved ? '' : '<div class="mt-1"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Belum disetujui</span></div>';
       var aksi = [];
       if (st.akses.kelola) aksi.push('<button onclick="openAturMesin(\'' + esc(d.sn) + '\')" class="px-2 py-1 rounded border hover:bg-slate-50">Atur</button>');
-      if (d.approved) aksi.push('<button onclick="pilihMesinAdms(\'' + esc(d.sn) + '\')" class="px-2 py-1 rounded bg-indigo-600 text-white hover:bg-indigo-700">Karyawan</button>');
+      if (d.approved) aksi.push('<button onclick="pilihMesinAdms(\'' + esc(d.sn) + '\')" class="px-2 py-1 rounded bg-indigo-600 text-white hover:bg-indigo-700">Detail</button>');
       if (st.akses.kelola && d.approved) aksi.push('<button onclick="tarikScanMesin(\'' + esc(d.sn) + '\')" title="Minta mesin mengirim ulang log scan" class="px-2 py-1 rounded border hover:bg-slate-50"><i class="fa-solid fa-clock-rotate-left"></i></button>');
       return '<tr class="border-t ' + (st.sn === d.sn ? 'bg-indigo-50' : '') + '">' +
         '<td class="px-3 py-2">' + status + '</td>' +
@@ -122,7 +124,89 @@
   };
 
   // ------------------------------------------------------------ karyawan di mesin
-  window.pilihMesinAdms = function (sn) { st.sn = sn; st.pilih = {}; renderMesin(); muatUserMesin(sn, false); };
+  window.pilihMesinAdms = function (sn) {
+    st.sn = sn; st.pilih = {}; st.absen = null;
+    document.getElementById('umCari').value = '';
+    document.getElementById('raCari').value = '';
+    document.getElementById('raTanggal').value = hariIni();
+    renderMesin();
+    tabPanelMesin('absen');
+    muatUserMesin(sn, false);
+    loadAbsenMesin(false);
+    document.getElementById('panelUserMesin').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  window.tabPanelMesin = function (tab) {
+    st.tab = tab;
+    document.getElementById('umTabAbsen').classList.toggle('hidden', tab !== 'absen');
+    document.getElementById('umTabKaryawan').classList.toggle('hidden', tab !== 'karyawan');
+    [['umTabBtnAbsen', 'absen'], ['umTabBtnKaryawan', 'karyawan']].forEach(function (x) {
+      var b = document.getElementById(x[0]);
+      b.className = 'px-4 py-2 rounded-t-lg border border-b-0 ' + (tab === x[1] ? 'bg-white text-indigo-700 -mb-px' : 'bg-slate-100 text-slate-500 hover:text-slate-700');
+    });
+  };
+
+  // ------------------------------------------------------------ absensi per mesin
+  function hariIni() {
+    var d = new Date(); var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  var NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+  window.setHariIniAbsenMesin = function () { document.getElementById('raTanggal').value = hariIni(); loadAbsenMesin(false); };
+  window.geserTanggalAbsenMesin = function (n) {
+    var v = document.getElementById('raTanggal').value || hariIni();
+    var p = v.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2] + n);
+    var q = function (x) { return String(x).padStart(2, '0'); };
+    document.getElementById('raTanggal').value = d.getFullYear() + '-' + q(d.getMonth() + 1) + '-' + q(d.getDate());
+    loadAbsenMesin(false);
+  };
+
+  window.loadAbsenMesin = function (diam) {
+    if (!st.sn) return;
+    var sn = st.sn;
+    var tgl = document.getElementById('raTanggal').value || hariIni();
+    if (!diam) document.getElementById('tblAbsenMesinBody').innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Memuat...</td></tr>';
+    api('GET', '/devices/' + encodeURIComponent(sn) + '/absensi?tanggal=' + encodeURIComponent(tgl)).then(function (r) {
+      if (st.sn !== sn || (document.getElementById('raTanggal').value || hariIni()) !== r.tanggal) return;
+      st.absen = r;
+      renderAbsenMesin();
+    }).catch(gagal);
+  };
+
+  window.renderAbsenMesin = function () {
+    var r = st.absen; if (!r) return;
+    var p = r.tanggal.split('-');
+    var hari = NAMA_HARI[new Date(+p[0], +p[1] - 1, +p[2]).getDay()];
+    var beda = r.rows.filter(function (x) { return x.lokasiBerbeda; }).length;
+    document.getElementById('raInfo').innerHTML = '<b>' + hari + ', ' + esc(r.tanggal) + '</b> &middot; ' + r.jumlahKaryawan + ' karyawan absen, ' + r.jumlahScan + ' scan' +
+      (beda ? ' &middot; <span class="text-amber-700">' + beda + ' dari lokasi lain</span>' : '') +
+      (r.tanggal === hariIni() ? ' &middot; <span class="text-slate-400">diperbarui otomatis</span>' : '');
+    var cari = String(document.getElementById('raCari').value || '').toLowerCase().trim();
+    var rows = r.rows.filter(function (x) {
+      return !cari || x.pin.toLowerCase().indexOf(cari) > -1 || String(x.namaMesin).toLowerCase().indexOf(cari) > -1 || String(x.namaMaster).toLowerCase().indexOf(cari) > -1;
+    });
+    var tb = document.getElementById('tblAbsenMesinBody');
+    if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Belum ada yang absen di mesin ini pada tanggal tersebut.</td></tr>'; return; }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Tidak ada yang cocok dengan pencarian.</td></tr>'; return; }
+    tb.innerHTML = rows.map(function (x) {
+      var nama = x.namaMaster || x.namaMesin || '-';
+      var sub = x.namaMaster && x.namaMesin && x.namaMesin !== x.namaMaster ? '<div class="text-[10px] text-slate-400">di mesin: ' + esc(x.namaMesin) + '</div>' : '';
+      if (!x.namaMaster) sub += '<div class="text-[10px] text-amber-600">Tidak ada di Data Master</div>';
+      var lok = x.lokasiMaster ? esc(namaLokasi(x.lokasiMaster)) : '-';
+      if (x.lokasiBerbeda) lok += ' <span class="px-1 rounded bg-amber-100 text-amber-800 text-[10px]">beda lokasi</span>';
+      var semua = x.scan.map(function (sc) {
+        return '<span class="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded bg-slate-100 font-mono" title="' + esc(sc.cara) + (sc.sumber === 'usb' ? ' (impor USB)' : '') + '">' + esc(sc.jam.substring(0, 5)) + '</span>';
+      }).join('');
+      return '<tr class="border-t align-top">' +
+        '<td class="px-3 py-2 font-mono">' + esc(x.pin) + '</td>' +
+        '<td class="px-3 py-2"><div class="font-semibold text-slate-800">' + esc(nama) + '</div>' + sub + '</td>' +
+        '<td class="px-3 py-2">' + lok + '</td>' +
+        '<td class="px-3 py-2 font-mono">' + esc(x.masuk) + '</td>' +
+        '<td class="px-3 py-2 font-mono">' + (x.pulang ? esc(x.pulang) : '<span class="text-slate-400">-</span>') + '</td>' +
+        '<td class="px-3 py-2">' + semua + '</td></tr>';
+    }).join('');
+  };
 
   function tutupPanelUser() { st.sn = null; document.getElementById('panelUserMesin').classList.add('hidden'); }
 
@@ -130,6 +214,7 @@
     var d = cariMesin(sn);
     document.getElementById('panelUserMesin').classList.remove('hidden');
     document.getElementById('umJudul').textContent = namaMesin(d);
+    document.getElementById('umLokasiMesin').textContent = 'SN ' + sn + (d && d.kodeLokasi ? ' \u00b7 Lokasi ' + namaLokasi(d.kodeLokasi) : ' \u00b7 lokasi belum ditentukan');
     document.getElementById('btnUmTarik').classList.toggle('hidden', !st.akses.kelola);
     document.getElementById('btnUmTransfer').classList.toggle('hidden', !st.akses.transfer);
     if (!diam) document.getElementById('tblUserMesinBody').innerHTML = '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Memuat...</td></tr>';
