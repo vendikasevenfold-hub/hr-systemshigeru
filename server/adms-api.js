@@ -6,6 +6,7 @@
  *   POST /api/adms/devices/:sn/tarik-user        minta ulang data user & sidik jari          [kelola]
  *   POST /api/adms/devices/:sn/tarik-scan        minta ulang log scan sejak tanggal          [kelola]
  *   GET  /api/adms/devices/:sn/users             user di mesin (tanpa template sidik jari)
+ *   GET  /api/adms/devices/:sn/absensi?tanggal=  siapa saja yang absen di mesin pada 1 tanggal
  *   PUT  /api/adms/devices/:sn/users/:pin/hak-akses   ubah hak akses di mesin               [hak_akses]
  *   POST /api/adms/transfer                      salin / pindah karyawan antar mesin         [transfer]
  *   GET  /api/adms/commands                      riwayat perintah ke mesin
@@ -57,6 +58,15 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
     }
   };
   const gagal = (status, msg) => Object.assign(new Error(msg), { status });
+
+  /** ID Karyawan (tanpa nol di depan) -> { nama, kodeLokasi } dari Data Master Karyawan. */
+  const petaMaster = () => {
+    const master = {};
+    try {
+      (g.getMasterGajiKaryawan() || []).forEach((k) => { master[normBadge(k.idKaryawan)] = { nama: k.nama, kodeLokasi: k.kodeLokasi }; });
+    } catch (e) { /* data master tidak wajib */ }
+    return master;
+  };
 
   /** Ambil mesin dari :sn dan pastikan boleh diakses akun ini. */
   const mesin = async (req, snRaw) => {
@@ -115,10 +125,7 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
 
   router.get('/devices/:sn/users', wrap(async (req) => {
     const dev = await mesin(req, req.params.sn);
-    const master = {};
-    try {
-      (g.getMasterGajiKaryawan() || []).forEach((k) => { master[normBadge(k.idKaryawan)] = { nama: k.nama, kodeLokasi: k.kodeLokasi }; });
-    } catch (e) { /* data master tidak wajib */ }
+    const master = petaMaster();
     return (await store.listUsers(dev.sn)).map((u) => {
       const m = master[normBadge(u.pin)];
       return {
@@ -127,6 +134,29 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
         namaMaster: m ? m.nama : '', lokasiMaster: m ? m.kodeLokasi : '',
       };
     });
+  }));
+
+  router.get('/devices/:sn/absensi', wrap(async (req) => {
+    const dev = await mesin(req, req.params.sn);
+    const tanggal = String(req.query.tanggal || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) throw gagal(400, 'Tanggal harus yyyy-MM-dd.');
+    const master = petaMaster();
+    const lokasiMesin = String(dev.kode_lokasi || '').trim().toUpperCase();
+    const per = new Map();
+    for (const s of await store.scansOnDate(dev.sn, tanggal)) {
+      if (!per.has(s.pin)) {
+        const m = master[normBadge(s.pin)];
+        per.set(s.pin, {
+          pin: s.pin, namaMesin: s.nama, namaMaster: m ? m.nama : '', lokasiMaster: m ? m.kodeLokasi : '',
+          lokasiBerbeda: !!(m && lokasiMesin && String(m.kodeLokasi || '').trim().toUpperCase() !== lokasiMesin),
+          scan: [],
+        });
+      }
+      per.get(s.pin).scan.push({ jam: s.jam, cara: adms.VERIFIKASI[s.verify] || (s.verify === null ? '-' : 'Kode ' + s.verify), sumber: s.source });
+    }
+    const rows = [...per.values()].map((r) => ({ ...r, masuk: r.scan[0].jam, pulang: r.scan.length > 1 ? r.scan[r.scan.length - 1].jam : '', jumlahScan: r.scan.length }))
+      .sort((a, b) => a.masuk.localeCompare(b.masuk));
+    return { tanggal, mesin: dev.alias || dev.sn, kodeLokasi: dev.kode_lokasi, jumlahKaryawan: rows.length, jumlahScan: rows.reduce((n, r) => n + r.jumlahScan, 0), rows };
   }));
 
   router.put('/devices/:sn/users/:pin/hak-akses', perlu('hak_akses'), wrap(async (req) => {

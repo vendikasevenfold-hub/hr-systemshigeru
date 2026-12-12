@@ -25,6 +25,11 @@ const RE_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const RE_SN = /^[A-Za-z0-9_-]{3,40}$/;
 const RE_PIN = /^[A-Za-z0-9]{1,24}$/;
 const MAKS_MESIN_BELUM_DISETUJUI = 100;
+/** Perintah yang tidak dijawab mesin lewat /iclock/devicecmd (mesin langsung tersambung ulang). */
+const TANPA_JAWABAN = /^(CHECK|REBOOT)$/;
+
+/** Cara verifikasi scan (kolom verify ATTLOG). Kode bisa sedikit berbeda menurut firmware. */
+const VERIFIKASI = { 0: 'Password', 1: 'Sidik jari', 2: 'Kartu', 3: 'Password', 4: 'Kartu', 15: 'Wajah' };
 
 /** Hak akses di mesin (kolom Pri pada protokol ZK). */
 const PRIVILEGE = { 0: 'Karyawan biasa', 2: 'Pendaftar', 6: 'Admin', 14: 'Super Admin' };
@@ -246,6 +251,10 @@ function createAdmsStore(pool) {
     await q(`ALTER TABLE adms_command ADD COLUMN IF NOT EXISTS result_code integer`);
     await q(`ALTER TABLE adms_command ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT ''`);
     await q(`ALTER TABLE adms_command ADD COLUMN IF NOT EXISTS cancelled_at timestamptz`);
+    // CHECK lama yang terlanjur menunggu jawaban (mesin memang tidak menjawab CHECK)
+    await q(`UPDATE adms_command SET done_at = sent_at, result_code = 0,
+               result = 'Terkirim (mesin tidak mengirim jawaban untuk perintah ini)'
+             WHERE cmd = 'CHECK' AND sent_at IS NOT NULL AND done_at IS NULL`);
     await q('CREATE INDEX IF NOT EXISTS adms_command_antre_idx ON adms_command (sn, id) WHERE sent_at IS NULL AND cancelled_at IS NULL');
   }
 
@@ -371,7 +380,13 @@ function createAdmsStore(pool) {
         }
         text = perintah.fpUpsert(dev, fp);
       }
-      await q('UPDATE adms_command SET sent_at = now() WHERE id = $1', [c.id]);
+      if (TANPA_JAWABAN.test(text)) {
+        // Mesin langsung tersambung ulang tanpa mengirim jawaban; anggap selesai saat terkirim.
+        await q(`UPDATE adms_command SET sent_at = now(), done_at = now(), result_code = 0,
+                   result = 'Terkirim (mesin tidak mengirim jawaban untuk perintah ini)' WHERE id = $1`, [c.id]);
+      } else {
+        await q('UPDATE adms_command SET sent_at = now() WHERE id = $1', [c.id]);
+      }
       out.push({ id: c.id, cmd: text });
     }
     return out;
@@ -469,6 +484,16 @@ function createAdmsStore(pool) {
     return rows;
   }
 
+  /** Semua scan di 1 mesin pada 1 tanggal kalender, beserta nama user di mesin. */
+  async function scansOnDate(sn, tanggal) {
+    const { rows } = await q(`
+      SELECT s.pin, COALESCE(u.nama, '') AS nama, to_char(s.waktu, 'HH24:MI:SS') AS jam, s.verify, s.status, s.source
+        FROM adms_scan s LEFT JOIN adms_user u ON u.sn = s.sn AND u.pin = s.pin
+       WHERE s.sn = $1 AND s.waktu >= $2::date AND s.waktu < ($2::date + 1)
+       ORDER BY s.pin, s.waktu`, [sn, tanggal]);
+    return rows;
+  }
+
   /** Scan dari mesin yang sudah disetujui, dalam rentang tanggal (inklusif). */
   async function scansBetween(mulai, selesai) {
     const { rows } = await q(`
@@ -485,7 +510,7 @@ function createAdmsStore(pool) {
 
   return { init, getDevice, touchDevice, setStamp, setOperStamp, insertScans, upsertUsers, upsertFps, getUser, getFps,
     listUsers, clearUserMirror, nextCommand, nextCommands, completeCommand, addCommand, cancelCommand, retryCommand,
-    listCommands, approve, revoke, updateDevice, listDevices, scansBetween };
+    listCommands, approve, revoke, updateDevice, listDevices, scansOnDate, scansBetween };
 }
 
 // ---------------------------------------------------------------- operasi tingkat tinggi (dipakai web & CLI)
@@ -738,7 +763,7 @@ async function startAdms({ pool, env = process.env, log = console }) {
 }
 
 module.exports = {
-  PRIVILEGE, normWaktu, parseAttlog, parseUsers, parseUserRecords, parseDeviceCmd, handshakeText, protokolBaru, perintah,
+  PRIVILEGE, VERIFIKASI, normWaktu, parseAttlog, parseUsers, parseUserRecords, parseDeviceCmd, handshakeText, protokolBaru, perintah,
   cleanSn, cleanPin, parseSnList, createAdmsStore, createReceiverApp, createBridgeApp, startAdms,
   antreTarikUlangScan, antreTarikUlangUser, antreTransfer, antreUbahHakAkses,
 };
