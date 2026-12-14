@@ -131,6 +131,7 @@
     document.getElementById('raTanggal').value = hariIni();
     renderMesin();
     tabPanelMesin('absen');
+    isiPeriodeExportAbsen();
     muatUserMesin(sn, false);
     loadAbsenMesin(false);
     document.getElementById('panelUserMesin').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -173,6 +174,209 @@
       renderAbsenMesin();
     }).catch(gagal);
   };
+
+  // ------------------------------------------------------------ export Excel per periode cut off
+  var NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  var BLN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  function fmtTgl(d) { var p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  function tglIndo(t) { var p = t.split('-'); return +p[2] + ' ' + BLN_PENDEK[+p[1] - 1] + ' ' + p[0]; }
+  /** Periode payroll: tgl 16 bulan sebelumnya s.d. tgl 15 bulan berjalan (sama dengan menu Absensi). */
+  function rentangCutoff(bulan, tahun) {
+    return { mulai: fmtTgl(new Date(tahun, bulan - 2, 16)), selesai: fmtTgl(new Date(tahun, bulan - 1, 15)) };
+  }
+
+  function isiPeriodeExportAbsen() {
+    var sel = document.getElementById('raExPeriode');
+    if (sel.options.length) return;
+    var now = new Date();
+    // Tanggal 16 ke atas sudah masuk periode bulan berikutnya
+    var acuan = new Date(now.getFullYear(), now.getMonth() + (now.getDate() >= 16 ? 1 : 0), 1);
+    var html = '';
+    for (var i = 0; i < 13; i++) {
+      var d = new Date(acuan.getFullYear(), acuan.getMonth() - i, 1);
+      var r = rentangCutoff(d.getMonth() + 1, d.getFullYear());
+      html += '<option value="' + r.mulai + '|' + r.selesai + '">Periode ' + NAMA_BULAN[d.getMonth()] + ' ' + d.getFullYear() +
+        (i === 0 ? ' (berjalan)' : '') + '</option>';
+    }
+    html += '<option value="bebas">Rentang tanggal sendiri...</option>';
+    sel.innerHTML = html;
+    ubahPeriodeExportAbsen();
+  }
+
+  window.ubahPeriodeExportAbsen = function () {
+    var v = document.getElementById('raExPeriode').value;
+    var bebas = v === 'bebas';
+    var rentang = document.getElementById('raExRentang');
+    rentang.classList.toggle('hidden', !bebas); rentang.classList.toggle('inline-flex', bebas);
+    if (bebas) {
+      if (!document.getElementById('raExMulai').value) document.getElementById('raExMulai').value = document.getElementById('raTanggal').value || hariIni();
+      if (!document.getElementById('raExSelesai').value) document.getElementById('raExSelesai').value = document.getElementById('raTanggal').value || hariIni();
+      document.getElementById('raExLabel').textContent = '(maks. 62 hari)';
+    } else {
+      var p = v.split('|');
+      document.getElementById('raExLabel').textContent = 'Cut off ' + tglIndo(p[0]) + ' s.d. ' + tglIndo(p[1]);
+    }
+  };
+
+  window.exportAbsenMesinExcel = function () {
+    if (!st.sn) return;
+    if (typeof ExcelJS === 'undefined') { alert('Library Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.'); return; }
+    var v = document.getElementById('raExPeriode').value, mulai, selesai;
+    if (v === 'bebas') { mulai = document.getElementById('raExMulai').value; selesai = document.getElementById('raExSelesai').value; }
+    else { var p = v.split('|'); mulai = p[0]; selesai = p[1]; }
+    if (!mulai || !selesai) { alert('Isi tanggal mulai dan selesai.'); return; }
+    if (mulai > selesai) { alert('Tanggal mulai harus sebelum tanggal selesai.'); return; }
+    var btn = document.getElementById('btnRaExport'), asli = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Menyiapkan...';
+    api('GET', '/devices/' + encodeURIComponent(st.sn) + '/absensi?mulai=' + mulai + '&selesai=' + selesai)
+      .then(function (r) {
+        if (!r.jumlahScan) { alert('Tidak ada scan di mesin ini pada ' + tglIndo(mulai) + ' s.d. ' + tglIndo(selesai) + '.'); return; }
+        return buatExcelAbsen(r);
+      })
+      .catch(gagal)
+      .then(function () { btn.disabled = false; btn.innerHTML = asli; });
+  };
+
+  function buatExcelAbsen(r) {
+    var periodeLbl = document.getElementById('raExPeriode').value === 'bebas' ? '' :
+      document.getElementById('raExPeriode').selectedOptions[0].text.replace(' (berjalan)', '') + '  |  ';
+    var lokasiMesin = r.kodeLokasi ? namaLokasi(r.kodeLokasi) : '-';
+    var kecuali = function (s) { return String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_'); };
+
+    // Daftar tanggal dalam rentang
+    var tanggal = [];
+    for (var d = new Date(r.mulai + 'T00:00:00'); fmtTgl(d) <= r.selesai; d.setDate(d.getDate() + 1)) tanggal.push(fmtTgl(d));
+    var hariDari = function (t) { var p = t.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); };
+
+    var kar = r.karyawan.map(function (k) {
+      return { pin: k.pin, nama: k.namaMaster || k.namaMesin || '-', namaMesin: k.namaMesin, lokasi: k.lokasiMaster ? namaLokasi(k.lokasiMaster) : '',
+        diMaster: !!k.namaMaster, beda: k.lokasiBerbeda };
+    }).sort(function (a, b) { return a.nama.localeCompare(b.nama) || a.pin.localeCompare(b.pin); });
+    var infoKar = {}; kar.forEach(function (k) { infoKar[k.pin] = k; });
+    var hariOf = {}; r.harian.forEach(function (h) { hariOf[h.pin + '|' + h.tanggal] = h; });
+
+    var wb = new ExcelJS.Workbook(); wb.creator = 'Shigeru HR - PT Mideli Makmur Jaya';
+    var thin = { style: 'thin', color: { argb: 'FFCBD5E1' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+    var fill = function (argb) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: argb } }; };
+    var HEAD = fill('FF1E3A5F'), MINGGU = fill('FFFEE2E2'), KURANG = fill('FFFEF3C7'), ZEBRA = fill('FFF8FAFC');
+    function judul(ws, teks, kolom) {
+      ws.mergeCells(1, 1, 1, kolom); ws.getCell(1, 1).value = teks; ws.getCell(1, 1).font = { bold: true, size: 14 };
+      ws.mergeCells(2, 1, 2, kolom);
+      ws.getCell(2, 1).value = 'Mesin ' + r.mesin + ' (SN ' + r.sn + ')  |  Lokasi ' + lokasiMesin;
+      ws.mergeCells(3, 1, 3, kolom);
+      ws.getCell(3, 1).value = periodeLbl + 'Cut off ' + tglIndo(r.mulai) + ' s.d. ' + tglIndo(r.selesai) + '  |  Dicetak: ' + new Date().toLocaleString('id-ID');
+      [2, 3].forEach(function (i) { ws.getCell(i, 1).font = { size: 10, italic: true, color: { argb: 'FF64748B' } }; });
+    }
+    function header(ws, baris, teks) {
+      teks.forEach(function (t, i) {
+        var c = ws.getCell(baris, i + 1); c.value = t; c.border = border; c.fill = HEAD;
+        c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      });
+      ws.getRow(baris).height = 30;
+    }
+    var jm = function (j) { return j ? j.substring(0, 5) : ''; };
+
+    // ---- Sheet 1: rekap kehadiran (karyawan x tanggal)
+    var nTetap = 4, nKol = nTetap + tanggal.length + 2;
+    var ws1 = wb.addWorksheet('Rekap Kehadiran', { views: [{ state: 'frozen', xSplit: 3, ySplit: 6, showGridLines: false }],
+      pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    judul(ws1, 'REKAP KEHADIRAN MESIN ABSEN', nKol);
+    header(ws1, 5, ['No', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)'].concat(tanggal.map(function (t) { return +t.split('-')[2]; }), ['Hari Hadir', 'Scan Tidak Lengkap']));
+    ws1.mergeCells(5, nKol - 1, 6, nKol - 1); ws1.mergeCells(5, nKol, 6, nKol);
+    for (var c0 = 1; c0 <= nTetap; c0++) ws1.mergeCells(5, c0, 6, c0);
+    tanggal.forEach(function (t, i) {
+      var c = ws1.getCell(6, nTetap + 1 + i); var hr = hariDari(t);
+      c.value = NAMA_HARI[hr].substring(0, 3); c.border = border; c.alignment = { horizontal: 'center' };
+      c.font = { size: 9, bold: true, color: { argb: hr === 0 ? 'FFB91C1C' : 'FF475569' } }; c.fill = hr === 0 ? MINGGU : fill('FFE2E8F0');
+      ws1.getColumn(nTetap + 1 + i).width = 7;
+    });
+    [5, 12, 26, 24].forEach(function (w, i) { ws1.getColumn(i + 1).width = w; });
+    ws1.getColumn(nKol - 1).width = 10; ws1.getColumn(nKol).width = 12;
+    kar.forEach(function (k, i) {
+      var row = 7 + i, hadir = 0, kurang = 0;
+      [i + 1, k.pin, k.nama, k.lokasi + (k.beda ? ' (beda lokasi)' : '') || (k.diMaster ? '' : 'Tidak ada di Data Master')].forEach(function (v, ci) {
+        var c = ws1.getCell(row, ci + 1); c.value = v; c.border = border; c.font = { size: 10 };
+        c.alignment = { vertical: 'middle', horizontal: ci === 0 ? 'center' : 'left' };
+        if (ci === 1) c.numFmt = '@';
+        if (ci === 3 && (k.beda || !k.diMaster)) c.font = { size: 10, color: { argb: 'FFB45309' } };
+      });
+      tanggal.forEach(function (t, ti) {
+        var h = hariOf[k.pin + '|' + t], c = ws1.getCell(row, nTetap + 1 + ti);
+        c.border = border; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.font = { size: 8 };
+        if (hariDari(t) === 0) c.fill = MINGGU;
+        if (!h) return;
+        hadir++;
+        if (h.jumlahScan < 2) { kurang++; c.fill = KURANG; c.value = jm(h.masuk); }
+        else c.value = jm(h.masuk) + '\n' + jm(h.pulang);
+      });
+      ws1.getRow(row).height = 26;
+      var ch = ws1.getCell(row, nKol - 1); ch.value = hadir; ch.border = border; ch.alignment = { horizontal: 'center', vertical: 'middle' }; ch.font = { bold: true, size: 10 };
+      var ck = ws1.getCell(row, nKol); ck.value = kurang || ''; ck.border = border; ck.alignment = { horizontal: 'center', vertical: 'middle' };
+      ck.font = { size: 10, color: { argb: 'FFB45309' } };
+    });
+    var bawah = 8 + kar.length;
+    ws1.getCell(bawah, 1).value = 'Keterangan: isi sel = jam scan pertama / jam scan terakhir. Kuning = hanya 1 scan (tidak lengkap). Merah muda = hari Minggu.' +
+      ' Dikelompokkan per tanggal kalender: shift malam yang pulang lewat tengah malam tercatat di 2 tanggal.';
+    ws1.getCell(bawah, 1).font = { size: 9, italic: true, color: { argb: 'FF64748B' } };
+
+    // ---- Sheet 2: detail harian (1 baris per karyawan per hari, bisa difilter)
+    var ws2 = wb.addWorksheet('Detail Harian', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }],
+      pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    var kol2 = ['No', 'Tanggal', 'Hari', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)', 'Scan Pertama', 'Scan Terakhir', 'Jumlah Scan', 'Semua Jam Scan', 'Keterangan'];
+    judul(ws2, 'DETAIL ABSEN HARIAN', kol2.length);
+    header(ws2, 5, kol2);
+    [5, 12, 9, 12, 26, 24, 11, 11, 9, 34, 30].forEach(function (w, i) { ws2.getColumn(i + 1).width = w; });
+    var harian = r.harian.slice().sort(function (a, b) {
+      return a.tanggal.localeCompare(b.tanggal) || infoKar[a.pin].nama.localeCompare(infoKar[b.pin].nama);
+    });
+    harian.forEach(function (h, i) {
+      var k = infoKar[h.pin], ket = [];
+      if (h.jumlahScan < 2) ket.push('Scan tidak lengkap');
+      if (k.beda) ket.push('Beda lokasi');
+      if (!k.diMaster) ket.push('Tidak ada di Data Master');
+      var p = h.tanggal.split('-');
+      var vals = [i + 1, new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), NAMA_HARI[hariDari(h.tanggal)], h.pin, k.nama, k.lokasi,
+        jm(h.masuk), jm(h.pulang), h.jumlahScan, h.scan.map(function (x) { return jm(x.jam); }).join(', '), ket.join('; ')];
+      vals.forEach(function (v, ci) {
+        var c = ws2.getCell(6 + i, ci + 1); c.value = v; c.border = border; c.font = { size: 10 };
+        c.alignment = { vertical: 'middle', horizontal: [0, 2, 6, 7, 8].indexOf(ci) > -1 ? 'center' : 'left' };
+        if (ci === 1) { c.numFmt = 'dd/mm/yyyy'; c.alignment = { horizontal: 'center' }; }
+        if (ci === 3) c.numFmt = '@';
+        if (i % 2 === 1) c.fill = ZEBRA;
+        if (ci === 10 && ket.length) c.font = { size: 10, color: { argb: 'FFB45309' } };
+      });
+      if (h.jumlahScan < 2) ws2.getCell(6 + i, 8).fill = KURANG;
+    });
+    ws2.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5 + harian.length, column: kol2.length } };
+
+    // ---- Sheet 3: log scan mentah
+    var ws3 = wb.addWorksheet('Log Scan', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }] });
+    var kol3 = ['No', 'Tanggal', 'Jam', 'ID Karyawan', 'Nama', 'Cara Verifikasi', 'Sumber'];
+    judul(ws3, 'LOG SCAN MESIN', kol3.length);
+    header(ws3, 5, kol3);
+    [6, 12, 10, 12, 26, 16, 12].forEach(function (w, i) { ws3.getColumn(i + 1).width = w; });
+    var log = [];
+    r.harian.forEach(function (h) { h.scan.forEach(function (x) { log.push({ tanggal: h.tanggal, jam: x.jam, pin: h.pin, cara: x.cara, sumber: x.sumber }); }); });
+    log.sort(function (a, b) { return (a.tanggal + a.jam).localeCompare(b.tanggal + b.jam); });
+    log.forEach(function (x, i) {
+      var p = x.tanggal.split('-');
+      [i + 1, new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), x.jam, x.pin, infoKar[x.pin].nama, x.cara, x.sumber === 'usb' ? 'Impor USB' : 'Mesin (online)'].forEach(function (v, ci) {
+        var c = ws3.getCell(6 + i, ci + 1); c.value = v; c.border = border; c.font = { size: 10 };
+        if (ci === 1) c.numFmt = 'dd/mm/yyyy';
+        if (ci === 3) c.numFmt = '@';
+        c.alignment = { horizontal: ci === 4 ? 'left' : 'center' };
+      });
+    });
+    ws3.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5 + log.length, column: kol3.length } };
+
+    return wb.xlsx.writeBuffer().then(function (buf) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'Absen_' + kecuali(r.mesin) + '_' + r.mulai + '_sd_' + r.selesai + '.xlsx';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+    });
+  }
 
   window.renderAbsenMesin = function () {
     var r = st.absen; if (!r) return;

@@ -157,6 +157,7 @@ Buka lewat alamat Shigeru HR biasa (HTTPS, wajib login), **bukan** lewat port 80
 | Daftar mesin | Status online/offline, SN, lokasi, IP, jumlah user & sidik jari, scan terakhir, perintah antre |
 | **Atur** | Nama mesin, lokasi kerja, setujui / batalkan persetujuan |
 | **Detail** → tab **Absensi** | Siapa saja yang absen di mesin itu pada 1 tanggal (default hari ini, diperbarui otomatis): scan pertama, terakhir, semua jam scan, dan label *beda lokasi* bila lokasi karyawan di Data Master tidak sama dengan lokasi mesin |
+| **Export Excel** (tab Absensi) | File absen 1 mesin per **periode cut off** (16 bulan lalu s.d. 15 bulan ini) atau rentang sendiri (maks. 62 hari). Isi 3 sheet: **Rekap Kehadiran** (karyawan × tanggal, jam scan pertama/terakhir, jumlah hari hadir, scan tidak lengkap), **Detail Harian** (bisa difilter), **Log Scan** (semua scan mentah) |
 | **Detail** → tab **Karyawan di Mesin** | User di mesin: PIN, nama di mesin, nama di Data Master, hak akses, jumlah sidik jari, kartu |
 | **Tarik Data User dari Mesin** | Minta mesin mengirim ulang semua user & sidik jari (data di mesin tidak berubah) |
 | **Transfer ke Mesin Lain** | Centang karyawan → pilih mesin tujuan → **Salin** (tetap ada di mesin asal) atau **Pindah** (dihapus dari mesin asal setelah semua mesin tujuan berhasil) |
