@@ -651,9 +651,17 @@
       <div class="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-emerald-50/60 text-xs">
         <span class="font-semibold text-emerald-800"><i class="fa-solid fa-file-excel mr-1"></i>Export absen:</span>
         <select id="raExPeriode" onchange="ubahPeriodeExportAbsen()" class="border rounded-lg px-3 py-1.5 text-xs bg-white"></select>
-        <span id="raExRentang" class="hidden items-center gap-1">
-          <input type="date" id="raExMulai" class="border rounded-lg px-2 py-1 text-xs"> s.d.
-          <input type="date" id="raExSelesai" class="border rounded-lg px-2 py-1 text-xs">
+        <span class="inline-flex items-center gap-1">
+          <span class="text-slate-600">Dari</span>
+          <input type="date" id="raExMulai" onchange="ubahTanggalExportAbsen()" class="border rounded-lg px-2 py-1 text-xs bg-white">
+          <span class="text-slate-600">sampai</span>
+          <input type="date" id="raExSelesai" onchange="ubahTanggalExportAbsen()" class="border rounded-lg px-2 py-1 text-xs bg-white">
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <span class="text-slate-600">Karyawan</span>
+          <input type="search" id="raExKaryawan" list="raExKaryawanList" autocomplete="off" placeholder="Semua karyawan (ketik PIN / nama)"
+            class="border rounded-lg px-2 py-1 text-xs bg-white w-56">
+          <datalist id="raExKaryawanList"></datalist>
         </span>
         <span id="raExLabel" class="text-slate-500"></span>
         <button id="btnRaExport" onclick="exportAbsenMesinExcel()" class="ml-auto bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg">
@@ -665,7 +673,7 @@
           <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] sticky top-0">
             <tr>
               <th class="px-3 py-2 text-left">PIN / ID</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Lokasi di Data Master</th>
-              <th class="px-3 py-2 text-left">Scan pertama</th><th class="px-3 py-2 text-left">Scan terakhir</th><th class="px-3 py-2 text-left">Cara absen</th><th class="px-3 py-2 text-left">Semua scan</th>
+              <th class="px-3 py-2 text-left">Scan pertama</th><th class="px-3 py-2 text-left">Scan terakhir</th><th class="px-3 py-2 text-left">Cara absen</th><th class="px-3 py-2 text-left">Semua scan</th><th class="px-3 py-2 text-center">Excel</th>
             </tr>
           </thead>
           <tbody id="tblAbsenMesinBody"></tbody>
