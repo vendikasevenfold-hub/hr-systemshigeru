@@ -7,7 +7,8 @@
  *   POST /api/adms/devices/:sn/tarik-scan        minta ulang log scan sejak tanggal          [kelola]
  *   GET  /api/adms/devices/:sn/users             user di mesin (tanpa template sidik jari)
  *   GET  /api/adms/devices/:sn/absensi?tanggal=  siapa saja yang absen di mesin pada 1 tanggal
- *        ...?mulai=yyyy-MM-dd&selesai=yyyy-MM-dd  sama, untuk rentang (mis. periode cut off; maks 62 hari)
+ *        ...?mulai=yyyy-MM-dd&selesai=yyyy-MM-dd  sama, untuk rentang (mis. periode cut off; maks 63 hari)
+ *        ...&pin=202333                            hanya 1 karyawan
  *   PUT  /api/adms/devices/:sn/users/:pin/hak-akses   ubah hak akses di mesin               [hak_akses]
  *   POST /api/adms/transfer                      salin / pindah karyawan antar mesin         [transfer]
  *   GET  /api/adms/commands                      riwayat perintah ke mesin
@@ -145,7 +146,7 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
     if (!tglOk(mulai) || !tglOk(selesai)) throw gagal(400, 'Tanggal harus yyyy-MM-dd.');
     const hari = (Date.parse(selesai) - Date.parse(mulai)) / 86400000;
     if (hari < 0) throw gagal(400, 'Tanggal mulai harus sebelum tanggal selesai.');
-    if (hari > 62) throw gagal(400, 'Rentang maksimal 62 hari.');
+    if (hari > 62) throw gagal(400, 'Rentang maksimal 63 hari.');
     const master = petaMaster();
     const lokasiMesin = String(dev.kode_lokasi || '').trim().toUpperCase();
     const info = (pin, namaMesin) => {
@@ -156,7 +157,9 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
       };
     };
     const cara = (v) => adms.VERIFIKASI[v] || (v === null ? '-' : 'Kode ' + v);
-    const scans = await store.scansMesin(dev.sn, mulai, selesai);
+    const pin = req.query.pin ? adms.cleanPin(req.query.pin) : '';
+    if (req.query.pin && !pin) throw gagal(400, 'PIN tidak valid.');
+    const scans = (await store.scansMesin(dev.sn, mulai, selesai)).filter((s) => !pin || s.pin === pin);
 
     if (!tanggal) {
       // Rentang: 1 baris per karyawan per tanggal (dipakai export Excel)
