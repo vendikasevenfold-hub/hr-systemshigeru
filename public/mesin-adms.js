@@ -258,7 +258,8 @@
     var wb = new ExcelJS.Workbook(); wb.creator = 'Shigeru HR - PT Mideli Makmur Jaya';
     var thin = { style: 'thin', color: { argb: 'FFCBD5E1' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
     var fill = function (argb) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: argb } }; };
-    var HEAD = fill('FF1E3A5F'), MINGGU = fill('FFFEE2E2'), KURANG = fill('FFFEF3C7'), ZEBRA = fill('FFF8FAFC');
+    var HEAD = fill('FF1E3A5F'), MINGGU = fill('FFFEE2E2'), KURANG = fill('FFFEF3C7'), ZEBRA = fill('FFF8FAFC'), PASSWORD = fill('FFFFE4E6');
+    var pakaiPw = function (h) { return h.scan.some(function (x) { return x.cara === 'Password'; }); };
     function judul(ws, teks, kolom) {
       ws.mergeCells(1, 1, 1, kolom); ws.getCell(1, 1).value = teks; ws.getCell(1, 1).font = { bold: true, size: 14 };
       ws.mergeCells(2, 1, 2, kolom);
@@ -277,12 +278,12 @@
     var jm = function (j) { return j ? j.substring(0, 5) : ''; };
 
     // ---- Sheet 1: rekap kehadiran (karyawan x tanggal)
-    var nTetap = 4, nKol = nTetap + tanggal.length + 2;
+    var nTetap = 4, nKol = nTetap + tanggal.length + 3;
     var ws1 = wb.addWorksheet('Rekap Kehadiran', { views: [{ state: 'frozen', xSplit: 3, ySplit: 6, showGridLines: false }],
       pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     judul(ws1, 'REKAP KEHADIRAN MESIN ABSEN', nKol);
-    header(ws1, 5, ['No', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)'].concat(tanggal.map(function (t) { return +t.split('-')[2]; }), ['Hari Hadir', 'Scan Tidak Lengkap']));
-    ws1.mergeCells(5, nKol - 1, 6, nKol - 1); ws1.mergeCells(5, nKol, 6, nKol);
+    header(ws1, 5, ['No', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)'].concat(tanggal.map(function (t) { return +t.split('-')[2]; }), ['Hari Hadir', 'Scan Tidak Lengkap', 'Absen Pakai Password']));
+    ws1.mergeCells(5, nKol - 2, 6, nKol - 2); ws1.mergeCells(5, nKol - 1, 6, nKol - 1); ws1.mergeCells(5, nKol, 6, nKol);
     for (var c0 = 1; c0 <= nTetap; c0++) ws1.mergeCells(5, c0, 6, c0);
     tanggal.forEach(function (t, i) {
       var c = ws1.getCell(6, nTetap + 1 + i); var hr = hariDari(t);
@@ -291,9 +292,9 @@
       ws1.getColumn(nTetap + 1 + i).width = 7;
     });
     [5, 12, 26, 24].forEach(function (w, i) { ws1.getColumn(i + 1).width = w; });
-    ws1.getColumn(nKol - 1).width = 10; ws1.getColumn(nKol).width = 12;
+    ws1.getColumn(nKol - 2).width = 10; ws1.getColumn(nKol - 1).width = 12; ws1.getColumn(nKol).width = 12;
     kar.forEach(function (k, i) {
-      var row = 7 + i, hadir = 0, kurang = 0;
+      var row = 7 + i, hadir = 0, kurang = 0, pw = 0;
       [i + 1, k.pin, k.nama, k.lokasi + (k.beda ? ' (beda lokasi)' : '') || (k.diMaster ? '' : 'Tidak ada di Data Master')].forEach(function (v, ci) {
         var c = ws1.getCell(row, ci + 1); c.value = v; c.border = border; c.font = { size: 10 };
         c.alignment = { vertical: 'middle', horizontal: ci === 0 ? 'center' : 'left' };
@@ -308,42 +309,52 @@
         hadir++;
         if (h.jumlahScan < 2) { kurang++; c.fill = KURANG; c.value = jm(h.masuk); }
         else c.value = jm(h.masuk) + '\n' + jm(h.pulang);
+        if (pakaiPw(h)) {
+          // Password: tandai "P" dan merah supaya mudah dicek (rawan titip absen)
+          pw++; c.fill = PASSWORD; c.value += ' P'; c.font = { size: 8, bold: true, color: { argb: 'FFBE123C' } };
+        }
       });
       ws1.getRow(row).height = 26;
-      var ch = ws1.getCell(row, nKol - 1); ch.value = hadir; ch.border = border; ch.alignment = { horizontal: 'center', vertical: 'middle' }; ch.font = { bold: true, size: 10 };
-      var ck = ws1.getCell(row, nKol); ck.value = kurang || ''; ck.border = border; ck.alignment = { horizontal: 'center', vertical: 'middle' };
+      var ch = ws1.getCell(row, nKol - 2); ch.value = hadir; ch.border = border; ch.alignment = { horizontal: 'center', vertical: 'middle' }; ch.font = { bold: true, size: 10 };
+      var ck = ws1.getCell(row, nKol - 1); ck.value = kurang || ''; ck.border = border; ck.alignment = { horizontal: 'center', vertical: 'middle' };
       ck.font = { size: 10, color: { argb: 'FFB45309' } };
+      var cp = ws1.getCell(row, nKol); cp.value = pw || ''; cp.border = border; cp.alignment = { horizontal: 'center', vertical: 'middle' };
+      cp.font = { size: 10, bold: true, color: { argb: 'FFBE123C' } };
     });
     var bawah = 8 + kar.length;
     ws1.getCell(bawah, 1).value = 'Keterangan: isi sel = jam scan pertama / jam scan terakhir. Kuning = hanya 1 scan (tidak lengkap). Merah muda = hari Minggu.' +
+      ' Merah + huruf P = ada scan memakai PASSWORD (bukan sidik jari), perlu dicek.' +
       ' Dikelompokkan per tanggal kalender: shift malam yang pulang lewat tengah malam tercatat di 2 tanggal.';
     ws1.getCell(bawah, 1).font = { size: 9, italic: true, color: { argb: 'FF64748B' } };
 
     // ---- Sheet 2: detail harian (1 baris per karyawan per hari, bisa difilter)
     var ws2 = wb.addWorksheet('Detail Harian', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }],
       pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-    var kol2 = ['No', 'Tanggal', 'Hari', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)', 'Scan Pertama', 'Scan Terakhir', 'Jumlah Scan', 'Semua Jam Scan', 'Keterangan'];
+    var kol2 = ['No', 'Tanggal', 'Hari', 'ID Karyawan', 'Nama', 'Lokasi (Data Master)', 'Scan Pertama', 'Scan Terakhir', 'Jumlah Scan', 'Cara Absen', 'Semua Jam Scan', 'Keterangan'];
     judul(ws2, 'DETAIL ABSEN HARIAN', kol2.length);
     header(ws2, 5, kol2);
-    [5, 12, 9, 12, 26, 24, 11, 11, 9, 34, 30].forEach(function (w, i) { ws2.getColumn(i + 1).width = w; });
+    [5, 12, 9, 12, 26, 24, 11, 11, 9, 20, 44, 34].forEach(function (w, i) { ws2.getColumn(i + 1).width = w; });
     var harian = r.harian.slice().sort(function (a, b) {
       return a.tanggal.localeCompare(b.tanggal) || infoKar[a.pin].nama.localeCompare(infoKar[b.pin].nama);
     });
     harian.forEach(function (h, i) {
       var k = infoKar[h.pin], ket = [];
       if (h.jumlahScan < 2) ket.push('Scan tidak lengkap');
+      if (pakaiPw(h)) ket.push('Absen pakai password');
       if (k.beda) ket.push('Beda lokasi');
       if (!k.diMaster) ket.push('Tidak ada di Data Master');
       var p = h.tanggal.split('-');
       var vals = [i + 1, new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), NAMA_HARI[hariDari(h.tanggal)], h.pin, k.nama, k.lokasi,
-        jm(h.masuk), jm(h.pulang), h.jumlahScan, h.scan.map(function (x) { return jm(x.jam); }).join(', '), ket.join('; ')];
+        jm(h.masuk), jm(h.pulang), h.jumlahScan, caraUnik(h.scan).join(', '),
+        h.scan.map(function (x) { return jm(x.jam) + ' (' + x.cara + ')'; }).join(', '), ket.join('; ')];
       vals.forEach(function (v, ci) {
         var c = ws2.getCell(6 + i, ci + 1); c.value = v; c.border = border; c.font = { size: 10 };
         c.alignment = { vertical: 'middle', horizontal: [0, 2, 6, 7, 8].indexOf(ci) > -1 ? 'center' : 'left' };
         if (ci === 1) { c.numFmt = 'dd/mm/yyyy'; c.alignment = { horizontal: 'center' }; }
         if (ci === 3) c.numFmt = '@';
         if (i % 2 === 1) c.fill = ZEBRA;
-        if (ci === 10 && ket.length) c.font = { size: 10, color: { argb: 'FFB45309' } };
+        if (ci === 11 && ket.length) c.font = { size: 10, color: { argb: 'FFB45309' } };
+        if (ci === 9 && pakaiPw(h)) { c.fill = PASSWORD; c.font = { size: 10, bold: true, color: { argb: 'FFBE123C' } }; }
       });
       if (h.jumlahScan < 2) ws2.getCell(6 + i, 8).fill = KURANG;
     });
@@ -351,7 +362,7 @@
 
     // ---- Sheet 3: log scan mentah
     var ws3 = wb.addWorksheet('Log Scan', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }] });
-    var kol3 = ['No', 'Tanggal', 'Jam', 'ID Karyawan', 'Nama', 'Cara Verifikasi', 'Sumber'];
+    var kol3 = ['No', 'Tanggal', 'Jam', 'ID Karyawan', 'Nama', 'Cara Absen', 'Sumber'];
     judul(ws3, 'LOG SCAN MESIN', kol3.length);
     header(ws3, 5, kol3);
     [6, 12, 10, 12, 26, 16, 12].forEach(function (w, i) { ws3.getColumn(i + 1).width = w; });
@@ -365,6 +376,7 @@
         if (ci === 1) c.numFmt = 'dd/mm/yyyy';
         if (ci === 3) c.numFmt = '@';
         c.alignment = { horizontal: ci === 4 ? 'left' : 'center' };
+        if (ci === 5 && x.cara === 'Password') { c.fill = PASSWORD; c.font = { size: 10, bold: true, color: { argb: 'FFBE123C' } }; }
       });
     });
     ws3.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5 + log.length, column: kol3.length } };
@@ -378,21 +390,37 @@
     });
   }
 
+  /** Ikon & warna per cara absen (kolom verify dari mesin). */
+  var CARA_ABSEN = {
+    'Sidik jari': { ikon: 'fa-fingerprint', warna: 'text-emerald-600', badge: 'bg-emerald-50 text-emerald-700' },
+    'Password': { ikon: 'fa-key', warna: 'text-rose-600', badge: 'bg-rose-100 text-rose-700' },
+    'Kartu': { ikon: 'fa-id-card', warna: 'text-sky-600', badge: 'bg-sky-50 text-sky-700' },
+    'Wajah': { ikon: 'fa-face-smile', warna: 'text-indigo-600', badge: 'bg-indigo-50 text-indigo-700' },
+  };
+  function gayaCara(c) { return CARA_ABSEN[c] || { ikon: 'fa-circle-question', warna: 'text-slate-400', badge: 'bg-slate-100 text-slate-600' }; }
+  /** Daftar cara absen unik, urut sesuai kemunculan. */
+  function caraUnik(scan) {
+    var out = []; scan.forEach(function (sc) { if (out.indexOf(sc.cara) < 0) out.push(sc.cara); }); return out;
+  }
+
   window.renderAbsenMesin = function () {
     var r = st.absen; if (!r) return;
     var p = r.tanggal.split('-');
     var hari = NAMA_HARI[new Date(+p[0], +p[1] - 1, +p[2]).getDay()];
     var beda = r.rows.filter(function (x) { return x.lokasiBerbeda; }).length;
+    var pakaiPw = r.rows.filter(function (x) { return x.scan.some(function (sc) { return sc.cara === 'Password'; }); }).length;
     document.getElementById('raInfo').innerHTML = '<b>' + hari + ', ' + esc(r.tanggal) + '</b> &middot; ' + r.jumlahKaryawan + ' karyawan absen, ' + r.jumlahScan + ' scan' +
       (beda ? ' &middot; <span class="text-amber-700">' + beda + ' dari lokasi lain</span>' : '') +
+      (pakaiPw ? ' &middot; <span class="text-rose-700"><i class="fa-solid fa-key"></i> ' + pakaiPw + ' absen pakai password</span>' : '') +
       (r.tanggal === hariIni() ? ' &middot; <span class="text-slate-400">diperbarui otomatis</span>' : '');
     var cari = String(document.getElementById('raCari').value || '').toLowerCase().trim();
     var rows = r.rows.filter(function (x) {
       return !cari || x.pin.toLowerCase().indexOf(cari) > -1 || String(x.namaMesin).toLowerCase().indexOf(cari) > -1 || String(x.namaMaster).toLowerCase().indexOf(cari) > -1;
     });
     var tb = document.getElementById('tblAbsenMesinBody');
-    if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Belum ada yang absen di mesin ini pada tanggal tersebut.</td></tr>'; return; }
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Tidak ada yang cocok dengan pencarian.</td></tr>'; return; }
+    var KOSONG_CARI = '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Tidak ada yang cocok dengan pencarian.</td></tr>';
+    if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Belum ada yang absen di mesin ini pada tanggal tersebut.</td></tr>'; return; }
+    if (!rows.length) { tb.innerHTML = KOSONG_CARI; return; }
     tb.innerHTML = rows.map(function (x) {
       var nama = x.namaMaster || x.namaMesin || '-';
       var sub = x.namaMaster && x.namaMesin && x.namaMesin !== x.namaMaster ? '<div class="text-[10px] text-slate-400">di mesin: ' + esc(x.namaMesin) + '</div>' : '';
@@ -400,7 +428,13 @@
       var lok = x.lokasiMaster ? esc(namaLokasi(x.lokasiMaster)) : '-';
       if (x.lokasiBerbeda) lok += ' <span class="px-1 rounded bg-amber-100 text-amber-800 text-[10px]">beda lokasi</span>';
       var semua = x.scan.map(function (sc) {
-        return '<span class="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded bg-slate-100 font-mono" title="' + esc(sc.cara) + (sc.sumber === 'usb' ? ' (impor USB)' : '') + '">' + esc(sc.jam.substring(0, 5)) + '</span>';
+        var g = gayaCara(sc.cara);
+        return '<span class="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded font-mono ' + (sc.cara === 'Password' ? 'bg-rose-50 ring-1 ring-rose-200' : 'bg-slate-100') + '" title="' +
+          esc(sc.cara) + (sc.sumber === 'usb' ? ' (impor USB)' : '') + '"><i class="fa-solid ' + g.ikon + ' ' + g.warna + ' mr-1"></i>' + esc(sc.jam.substring(0, 5)) + '</span>';
+      }).join('');
+      var cara = caraUnik(x.scan).map(function (c) {
+        var g = gayaCara(c);
+        return '<span class="inline-block px-1.5 py-0.5 mr-1 mb-1 rounded text-[10px] font-semibold ' + g.badge + '"><i class="fa-solid ' + g.ikon + ' mr-1"></i>' + esc(c) + '</span>';
       }).join('');
       return '<tr class="border-t align-top">' +
         '<td class="px-3 py-2 font-mono">' + esc(x.pin) + '</td>' +
@@ -408,6 +442,7 @@
         '<td class="px-3 py-2">' + lok + '</td>' +
         '<td class="px-3 py-2 font-mono">' + esc(x.masuk) + '</td>' +
         '<td class="px-3 py-2 font-mono">' + (x.pulang ? esc(x.pulang) : '<span class="text-slate-400">-</span>') + '</td>' +
+        '<td class="px-3 py-2">' + cara + '</td>' +
         '<td class="px-3 py-2">' + semua + '</td></tr>';
     }).join('');
   };
