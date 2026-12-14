@@ -484,15 +484,17 @@ function createAdmsStore(pool) {
     return rows;
   }
 
-  /** Semua scan di 1 mesin pada 1 tanggal kalender, beserta nama user di mesin. */
-  async function scansOnDate(sn, tanggal) {
+  /** Semua scan di 1 mesin pada rentang tanggal kalender (inklusif), beserta nama user di mesin. */
+  async function scansMesin(sn, mulai, selesai) {
     const { rows } = await q(`
-      SELECT s.pin, COALESCE(u.nama, '') AS nama, to_char(s.waktu, 'HH24:MI:SS') AS jam, s.verify, s.status, s.source
+      SELECT s.pin, COALESCE(u.nama, '') AS nama, to_char(s.waktu, 'YYYY-MM-DD') AS tanggal,
+             to_char(s.waktu, 'HH24:MI:SS') AS jam, s.verify, s.status, s.source
         FROM adms_scan s LEFT JOIN adms_user u ON u.sn = s.sn AND u.pin = s.pin
-       WHERE s.sn = $1 AND s.waktu >= $2::date AND s.waktu < ($2::date + 1)
-       ORDER BY s.pin, s.waktu`, [sn, tanggal]);
+       WHERE s.sn = $1 AND s.waktu >= $2::date AND s.waktu < ($3::date + 1)
+       ORDER BY s.pin, s.waktu`, [sn, mulai, selesai]);
     return rows;
   }
+  const scansOnDate = (sn, tanggal) => scansMesin(sn, tanggal, tanggal);
 
   /** Scan dari mesin yang sudah disetujui, dalam rentang tanggal (inklusif). */
   async function scansBetween(mulai, selesai) {
@@ -510,7 +512,7 @@ function createAdmsStore(pool) {
 
   return { init, getDevice, touchDevice, setStamp, setOperStamp, insertScans, upsertUsers, upsertFps, getUser, getFps,
     listUsers, clearUserMirror, nextCommand, nextCommands, completeCommand, addCommand, cancelCommand, retryCommand,
-    listCommands, approve, revoke, updateDevice, listDevices, scansOnDate, scansBetween };
+    listCommands, approve, revoke, updateDevice, listDevices, scansMesin, scansOnDate, scansBetween };
 }
 
 // ---------------------------------------------------------------- operasi tingkat tinggi (dipakai web & CLI)

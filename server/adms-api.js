@@ -7,6 +7,7 @@
  *   POST /api/adms/devices/:sn/tarik-scan        minta ulang log scan sejak tanggal          [kelola]
  *   GET  /api/adms/devices/:sn/users             user di mesin (tanpa template sidik jari)
  *   GET  /api/adms/devices/:sn/absensi?tanggal=  siapa saja yang absen di mesin pada 1 tanggal
+ *        ...?mulai=yyyy-MM-dd&selesai=yyyy-MM-dd  sama, untuk rentang (mis. periode cut off; maks 62 hari)
  *   PUT  /api/adms/devices/:sn/users/:pin/hak-akses   ubah hak akses di mesin               [hak_akses]
  *   POST /api/adms/transfer                      salin / pindah karyawan antar mesin         [transfer]
  *   GET  /api/adms/commands                      riwayat perintah ke mesin
@@ -138,21 +139,47 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
 
   router.get('/devices/:sn/absensi', wrap(async (req) => {
     const dev = await mesin(req, req.params.sn);
+    const tglOk = (t) => /^\d{4}-\d{2}-\d{2}$/.test(t) && !isNaN(Date.parse(t + 'T00:00:00Z'));
     const tanggal = String(req.query.tanggal || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) throw gagal(400, 'Tanggal harus yyyy-MM-dd.');
+    const mulai = String(req.query.mulai || tanggal), selesai = String(req.query.selesai || tanggal);
+    if (!tglOk(mulai) || !tglOk(selesai)) throw gagal(400, 'Tanggal harus yyyy-MM-dd.');
+    const hari = (Date.parse(selesai) - Date.parse(mulai)) / 86400000;
+    if (hari < 0) throw gagal(400, 'Tanggal mulai harus sebelum tanggal selesai.');
+    if (hari > 62) throw gagal(400, 'Rentang maksimal 62 hari.');
     const master = petaMaster();
     const lokasiMesin = String(dev.kode_lokasi || '').trim().toUpperCase();
-    const per = new Map();
-    for (const s of await store.scansOnDate(dev.sn, tanggal)) {
-      if (!per.has(s.pin)) {
-        const m = master[normBadge(s.pin)];
-        per.set(s.pin, {
-          pin: s.pin, namaMesin: s.nama, namaMaster: m ? m.nama : '', lokasiMaster: m ? m.kodeLokasi : '',
-          lokasiBerbeda: !!(m && lokasiMesin && String(m.kodeLokasi || '').trim().toUpperCase() !== lokasiMesin),
-          scan: [],
-        });
+    const info = (pin, namaMesin) => {
+      const m = master[normBadge(pin)];
+      return {
+        pin, namaMesin, namaMaster: m ? m.nama : '', lokasiMaster: m ? m.kodeLokasi : '',
+        lokasiBerbeda: !!(m && lokasiMesin && String(m.kodeLokasi || '').trim().toUpperCase() !== lokasiMesin),
+      };
+    };
+    const cara = (v) => adms.VERIFIKASI[v] || (v === null ? '-' : 'Kode ' + v);
+    const scans = await store.scansMesin(dev.sn, mulai, selesai);
+
+    if (!tanggal) {
+      // Rentang: 1 baris per karyawan per tanggal (dipakai export Excel)
+      const karyawan = new Map(), hariKerja = new Map();
+      for (const s of scans) {
+        if (!karyawan.has(s.pin)) karyawan.set(s.pin, info(s.pin, s.nama));
+        const k = s.pin + '|' + s.tanggal;
+        if (!hariKerja.has(k)) hariKerja.set(k, { pin: s.pin, tanggal: s.tanggal, scan: [] });
+        hariKerja.get(k).scan.push({ jam: s.jam, cara: cara(s.verify), sumber: s.source });
       }
-      per.get(s.pin).scan.push({ jam: s.jam, cara: adms.VERIFIKASI[s.verify] || (s.verify === null ? '-' : 'Kode ' + s.verify), sumber: s.source });
+      return {
+        mulai, selesai, mesin: dev.alias || dev.sn, sn: dev.sn, kodeLokasi: dev.kode_lokasi, jumlahScan: scans.length,
+        karyawan: [...karyawan.values()],
+        harian: [...hariKerja.values()].map((h) => ({ ...h, masuk: h.scan[0].jam, pulang: h.scan.length > 1 ? h.scan[h.scan.length - 1].jam : '', jumlahScan: h.scan.length })),
+      };
+    }
+
+    const per = new Map();
+    for (const s of scans) {
+      if (!per.has(s.pin)) {
+        per.set(s.pin, { ...info(s.pin, s.nama), scan: [] });
+      }
+      per.get(s.pin).scan.push({ jam: s.jam, cara: cara(s.verify), sumber: s.source });
     }
     const rows = [...per.values()].map((r) => ({ ...r, masuk: r.scan[0].jam, pulang: r.scan.length > 1 ? r.scan[r.scan.length - 1].jam : '', jumlahScan: r.scan.length }))
       .sort((a, b) => a.masuk.localeCompare(b.masuk));
