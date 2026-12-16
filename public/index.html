@@ -102,14 +102,14 @@
         <p class="text-xs text-slate-500 mt-1">PT Mideli Makmur Jaya</p>
       </div>
 
-      <form onsubmit="handleLogin(event)" class="space-y-4">
+      <form onsubmit="handleLogin(event)" class="space-y-4" autocomplete="off">
         <div>
           <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Username</label>
-          <input type="text" id="loginUsername" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500 outline-none" placeholder="Masukkan username">
+          <input type="text" id="loginUsername" required autocomplete="off" readonly data-anti-autofill class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500 outline-none" placeholder="Masukkan username">
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Password</label>
-          <input type="password" id="loginPassword" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500 outline-none" placeholder="••••••••">
+          <input type="password" id="loginPassword" required autocomplete="new-password" readonly data-anti-autofill class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-brand-500 outline-none" placeholder="••••••••">
         </div>
         <button type="submit" id="btnLogin" class="w-full py-3 bg-brand-500 hover:bg-brand-600 text-white font-semibold rounded-xl transition text-sm shadow-md">
           Masuk ke Portal
@@ -1158,6 +1158,23 @@
       }
     });
 
+    // Kosongkan username & password di form login. Kolom dibuat readonly sampai disentuh/difokus,
+    // supaya browser tidak mengisi otomatis password yang tersimpan -> user wajib mengetik dari awal.
+    function resetLoginForm_() {
+      ['loginUsername', 'loginPassword'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = '';
+        el.setAttribute('readonly', '');
+      });
+    }
+    document.querySelectorAll('[data-anti-autofill]').forEach(el => {
+      const buka = () => el.removeAttribute('readonly');
+      el.addEventListener('pointerdown', buka);
+      el.addEventListener('focus', buka);
+    });
+    window.addEventListener('pageshow', resetLoginForm_); // termasuk saat kembali lewat tombol Back
+
     function clearSavedSession_() {
       try { sessionStorage.removeItem('hr_system_user'); sessionStorage.removeItem('hr_system_token'); } catch (e) { /* abaikan */ }
     }
@@ -1202,6 +1219,12 @@ function saveLembur(e) {
       const p = document.getElementById('loginPassword').value;
       const btn = document.getElementById('btnLogin');
       const alertBox = document.getElementById('loginAlert');
+      if (!String(u).trim() || !p) {
+        alertBox.className = "mt-4 p-3 rounded-lg text-xs font-medium text-center bg-red-100 text-red-700";
+        alertBox.innerText = 'Username dan password wajib diisi.';
+        alertBox.classList.remove('hidden');
+        return;
+      }
 
       btn.innerText = "Memproses...";
       btn.disabled = true;
@@ -1212,6 +1235,7 @@ function saveLembur(e) {
           btn.disabled = false;
           if (res.success) {
             currentUser = res.user;
+            resetLoginForm_(); // jangan biarkan password tertinggal di form
             try { sessionStorage.setItem('hr_system_user', JSON.stringify(currentUser)); sessionStorage.setItem('hr_system_token', res.token || ''); } catch (e) { /* abaikan */ }
             initAppSession();
           } else {
@@ -1304,6 +1328,7 @@ function saveLembur(e) {
       try { google.script.run.logoutSession(sessionStorage.getItem('hr_system_token')); } catch (e) { /* abaikan */ }
       currentUser = null;
       clearSavedSession_();
+      resetLoginForm_();
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('loginView').classList.remove('hidden');
     }
