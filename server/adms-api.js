@@ -81,6 +81,7 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
   router.get('/devices', wrap(async (req) => {
     const devices = (await store.listDevices()).filter((d) => terlihat(req, d)).map((d) => ({
       sn: d.sn, alias: d.alias, approved: d.approved, kodeLokasi: d.kode_lokasi, ip: d.last_ip, pushver: d.pushver,
+      zonaWaktu: d.zona_waktu,
       online: d.online, terakhirTerhubung: d.last_seen, pertamaTerhubung: d.first_seen,
       jumlahScan: d.jumlah_scan, scanPertama: d.scan_pertama, scanTerakhir: d.scan_terakhir,
       jumlahUser: d.jumlah_user, jumlahSidikJari: d.jumlah_sidik_jari, perintahAntre: d.perintah_antre,
@@ -89,7 +90,7 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
       .filter((l) => req.hr.lokasiSet === null || req.hr.lokasiSet.has(String(l.kodeLokasi).trim().toUpperCase()))
       .map((l) => ({ kode: l.kodeLokasi, nama: l.namaLokasi }));
     return {
-      devices, lokasi, privilege: adms.PRIVILEGE,
+      devices, lokasi, privilege: adms.PRIVILEGE, zonaWaktu: adms.ZONA_WAKTU,
       akses: { kelola: req.hr.boleh('kelola'), transfer: req.hr.boleh('transfer'), hakAkses: req.hr.boleh('hak_akses'), semuaLokasi: req.hr.lokasiSet === null },
     };
   }));
@@ -100,14 +101,20 @@ function createAdmsApi({ pool, sessionOwner, enabled }) {
     const kodeLokasi = String(b.kodeLokasi || '').trim();
     if (req.hr.lokasiSet !== null && !req.hr.lokasiSet.has(kodeLokasi.toUpperCase())) throw gagal(403, 'Lokasi ' + (kodeLokasi || '(kosong)') + ' di luar akses lokasi akun ini.');
     const approved = !!b.approved;
-    await store.updateDevice(dev.sn, { alias: b.alias || '', kodeLokasi, approved });
+    const zonaWaktu = b.zonaWaktu === undefined ? adms.zonaValid(dev.zona_waktu) : adms.zonaValid(b.zonaWaktu);
+    await store.updateDevice(dev.sn, { alias: b.alias || '', kodeLokasi, approved, zonaWaktu });
+    // Zona berubah: minta mesin tersambung ulang supaya langsung menerima TimeZone baru dan menyetel jamnya.
+    const zonaBerubah = zonaWaktu !== adms.zonaValid(dev.zona_waktu);
+    if (zonaBerubah) await store.addCommand(dev.sn, 'CHECK', { by: req.hr.username, meta: { label: 'Terapkan zona waktu ' + adms.ZONA_WAKTU[zonaWaktu] } });
+    const pesanZona = zonaBerubah ? ' Zona waktu diubah ke ' + adms.ZONA_WAKTU[zonaWaktu] +
+      ': mesin akan menyetel jamnya saat tersambung berikutnya. Cek jam di layar mesin.' : '';
     if (approved && !dev.approved) {
       // Baru disetujui: minta seluruh data user, sidik jari, dan log scan sejak 1 Nov 2026.
       await adms.antreTarikUlangUser(store, dev.sn, req.hr.username);
       await adms.antreTarikUlangScan(store, dev.sn, '2026-11-01', req.hr.username);
-      return { pesan: 'Mesin disetujui. Mesin diminta mengirim data user, sidik jari, dan log scan sejak 1 Nov 2026.' };
+      return { pesan: 'Mesin disetujui. Mesin diminta mengirim data user, sidik jari, dan log scan sejak 1 Nov 2026.' + pesanZona };
     }
-    return { pesan: 'Data mesin disimpan.' };
+    return { pesan: 'Data mesin disimpan.' + pesanZona };
   }));
 
   router.post('/devices/:sn/tarik-user', perlu('kelola'), wrap(async (req) => {

@@ -756,6 +756,13 @@
         <input type="text" id="amAlias" maxlength="60" placeholder="Contoh: Toko Mall ABC" class="w-full border rounded-lg px-3 py-2 mt-1"></div>
       <div><label class="font-semibold text-slate-600">Lokasi kerja</label>
         <select id="amLokasi" class="w-full border rounded-lg px-3 py-2 mt-1"></select></div>
+      <div><label class="font-semibold text-slate-600">Zona waktu mesin</label>
+        <select id="amZona" class="w-full border rounded-lg px-3 py-2 mt-1">
+          <option value="7">WIB (UTC+7) - Jawa, Sumatera, Kalimantan Barat/Tengah</option>
+          <option value="8">WITA (UTC+8) - Bali, NTB, NTT, Sulawesi, Kalimantan Selatan/Timur/Utara</option>
+          <option value="9">WIT (UTC+9) - Maluku, Papua</option>
+        </select>
+        <div class="text-[10px] text-slate-500 mt-1">Jam di mesin disetel otomatis oleh server sesuai zona ini. Scan dicatat dengan jam setempat.</div></div>
       <label class="flex items-start gap-2 bg-slate-50 border rounded-lg p-3">
         <input type="checkbox" id="amApproved" class="mt-0.5">
         <span><b>Setujui mesin ini.</b> Scan absensinya dipakai Shigeru HR dan data user/sidik jari disalin ke server.

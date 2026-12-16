@@ -155,7 +155,7 @@ Buka lewat alamat Shigeru HR biasa (HTTPS, wajib login), **bukan** lewat port 80
 | Bagian | Fungsi |
 |---|---|
 | Daftar mesin | Status online/offline, SN, lokasi, IP, jumlah user & sidik jari, scan terakhir, perintah antre |
-| **Atur** | Nama mesin, lokasi kerja, setujui / batalkan persetujuan |
+| **Atur** | Nama mesin, lokasi kerja, **zona waktu** (WIB / WITA / WIT), setujui / batalkan persetujuan |
 | **Detail** → tab **Absensi** | Siapa saja yang absen di mesin itu pada 1 tanggal (default hari ini, diperbarui otomatis): scan pertama, terakhir, semua jam scan, dan label *beda lokasi* bila lokasi karyawan di Data Master tidak sama dengan lokasi mesin |
 | **Export Excel** (tab Absensi) | File absen 1 mesin. Pilih **periode cut off** (16 bulan lalu s.d. 15 bulan ini) yang otomatis mengisi tanggal **Dari–Sampai**, atau ubah tanggalnya sendiri (maks. 63 hari). Isi **Karyawan** (atau klik ikon Excel di baris karyawan) untuk export **1 karyawan saja**: semua tanggal di rentang termasuk hari tanpa scan, durasi, cara absen, dan ringkasan. Tanpa karyawan: Isi 3 sheet: **Rekap Kehadiran** (karyawan × tanggal, jam scan pertama/terakhir, jumlah hari hadir, scan tidak lengkap), **Detail Harian** (bisa difilter), **Log Scan** (semua scan mentah). Cara absen (sidik jari / password / kartu / wajah) tercatat di setiap scan; absen pakai **password** ditandai merah + huruf P dan dihitung di kolom *Absen Pakai Password* karena rawan titip absen |
 | **Detail** → tab **Karyawan di Mesin** | User di mesin: PIN, nama di mesin, nama di Data Master, hak akses, jumlah sidik jari, kartu |
@@ -190,6 +190,25 @@ Catatan:
 - Template sidik jari disimpan di database Shigeru HR (tabel `adms_fp`) untuk keperluan transfer,
   tidak pernah ditampilkan di web maupun log. Template ini ikut masuk ke file backup database (tidak terenkripsi),
   jadi jaga folder backup (`C:\shigeru-hr-backup`) dan salinannya sama ketatnya dengan data gaji.
+
+## Zona waktu mesin (outlet WITA / WIT)
+
+Server menyetel jam mesin setiap kali mesin tersambung, memakai zona waktu yang diatur di **Atur → Zona waktu mesin**
+(default WIB). Untuk outlet di Bali, NTB, NTT, Sulawesi, Kalimantan Selatan/Timur/Utara pilih **WITA**; Maluku/Papua **WIT**.
+Scan selalu dicatat dengan jam setempat outlet.
+
+Bila outlet WITA sempat memakai WIB (jam scan 1 jam lebih awal):
+1. Ubah zona di **Atur** lalu Simpan. Server mengantrekan `CHECK` supaya mesin langsung tersambung ulang.
+2. Cek jam di layar mesin sudah benar (jam setempat). Log server menulis `zona waktu WITA (TimeZone=8) dikirim ke mesin`.
+3. Koreksi scan yang terlanjur tercatat WIB (pratinjau dulu, lalu terapkan):
+   ```powershell
+   cd C:\shigeru-hr; node --env-file=.env scripts/adms.js geser-jam <SN>
+   cd C:\shigeru-hr; node --env-file=.env scripts/adms.js geser-jam <SN> --ya
+   ```
+   Default: scan kiriman langsung sejak mesin pertama tersambung ke server ini sampai zona baru dikirim digeser
+   +1 jam (WITA). Scan impor USB tidak disentuh, dan scan yang sudah dikoreksi tidak tergeser dua kali.
+   Rentang bisa diatur dengan `--dari="yyyy-MM-dd HH:mm" --sampai="yyyy-MM-dd HH:mm"`.
+4. Klik **Sync dari ADMS** lagi di menu Absensi untuk periode yang terkena.
 
 ## Perintah kelola mesin
 

@@ -123,7 +123,11 @@ function parseDeviceCmd(text) {
 }
 
 /** Jawaban handshake mesin (GET /iclock/cdata?SN=..&options=all). */
-function handshakeText(sn, attlogStamp, operlogStamp) {
+/** Zona waktu yang didukung (jam terhadap UTC). Mesin menyetel jamnya dari server memakai TimeZone ini. */
+const ZONA_WAKTU = { 7: 'WIB', 8: 'WITA', 9: 'WIT' };
+const zonaValid = (z) => (Object.prototype.hasOwnProperty.call(ZONA_WAKTU, Number(z)) ? Number(z) : 7);
+
+function handshakeText(sn, attlogStamp, operlogStamp, zona) {
   return [
     `GET OPTION FROM: ${sn}`,
     `ATTLOGStamp=${attlogStamp || 'None'}`,
@@ -134,7 +138,7 @@ function handshakeText(sn, attlogStamp, operlogStamp) {
     'TransTimes=00:00;14:05',
     'TransInterval=1',
     'TransFlag=TransData AttLog OpLog EnrollUser ChgUser EnrollFP ChgFP',
-    'TimeZone=7',
+    `TimeZone=${zonaValid(zona)}`,
     'Realtime=1',
     'Encrypt=None',
     '',
@@ -203,6 +207,11 @@ function createAdmsStore(pool) {
     await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS operlog_stamp text`);
     await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS pushver text NOT NULL DEFAULT ''`);
     await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS kode_lokasi text NOT NULL DEFAULT ''`);
+    // Zona waktu mesin (7 WIB, 8 WITA, 9 WIT). zona_terkirim = zona yang terakhir dikirim di handshake,
+    // zona_dikirim_at = kapan zona baru pertama kali dikirim (batas koreksi scan lama).
+    await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS zona_waktu integer NOT NULL DEFAULT 7`);
+    await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS zona_terkirim integer`);
+    await q(`ALTER TABLE adms_device ADD COLUMN IF NOT EXISTS zona_dikirim_at timestamptz`);
     await q(`
       CREATE TABLE IF NOT EXISTS adms_scan (
         sn          text NOT NULL,
@@ -463,14 +472,54 @@ function createAdmsStore(pool) {
   }
 
   async function updateDevice(sn, d) {
-    const r = await q(`UPDATE adms_device SET alias = $2, kode_lokasi = $3, approved = $4 WHERE sn = $1`,
-      [sn, bersihkanTeks(d.alias).slice(0, 60), bersihkanTeks(d.kodeLokasi).slice(0, 30), !!d.approved]);
+    const r = await q(`UPDATE adms_device SET alias = $2, kode_lokasi = $3, approved = $4,
+                         zona_waktu = COALESCE($5, zona_waktu) WHERE sn = $1`,
+      [sn, bersihkanTeks(d.alias).slice(0, 60), bersihkanTeks(d.kodeLokasi).slice(0, 30), !!d.approved,
+        d.zonaWaktu === undefined ? null : zonaValid(d.zonaWaktu)]);
     return r.rowCount;
+  }
+
+  /** Dipanggil saat handshake: catat kapan zona baru pertama kali dikirim ke mesin. */
+  async function catatZonaTerkirim(sn, zona) {
+    await q(`UPDATE adms_device SET zona_terkirim = $2, zona_dikirim_at = now()
+              WHERE sn = $1 AND COALESCE(zona_terkirim, 7) <> $2`, [sn, zona]);
+  }
+
+  /**
+   * Koreksi scan yang tercatat saat jam mesin memakai zona lain (mis. mesin WITA yang tersetel WIB).
+   * Hanya scan kiriman langsung (source 'push') pada rentang [dari, sampai) jam mesin yang digeser;
+   * hasilnya ditandai source 'push-zona' supaya tidak tergeser dua kali. Scan impor USB tidak disentuh.
+   * Mengembalikan { jumlah, contoh } ; bila jalankan=false hanya pratinjau.
+   */
+  async function geserJamScan(sn, dari, sampai, jam, jalankan) {
+    const syarat = `sn = $1 AND source = 'push' AND waktu >= $2::timestamp AND waktu < $3::timestamp`;
+    const { rows: [n] } = await q(`SELECT count(*)::int AS jumlah, min(waktu)::text AS pertama, max(waktu)::text AS terakhir
+                                     FROM adms_scan WHERE ${syarat}`, [sn, dari, sampai]);
+    const { rows: contoh } = await q(`SELECT pin, waktu::text AS sebelum, (waktu + make_interval(hours => $4))::text AS sesudah
+                                        FROM adms_scan WHERE ${syarat} ORDER BY waktu LIMIT 5`, [sn, dari, sampai, jam]);
+    if (!jalankan || !n.jumlah) return { ...n, contoh, digeser: 0 };
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Salin ke jam yang benar lalu hapus yang lama (aman dari bentrok kunci sn+pin+waktu).
+      const ins = await client.query(`INSERT INTO adms_scan (sn, pin, waktu, status, verify, source, received_at)
+          SELECT sn, pin, waktu + make_interval(hours => $4), status, verify, 'push-zona', received_at
+            FROM adms_scan WHERE ${syarat}
+          ON CONFLICT DO NOTHING`, [sn, dari, sampai, jam]);
+      await client.query(`DELETE FROM adms_scan WHERE ${syarat}`, [sn, dari, sampai]);
+      await client.query('COMMIT');
+      return { ...n, contoh, digeser: ins.rowCount };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   async function listDevices() {
     const { rows } = await q(`
-      SELECT d.sn, d.alias, d.approved, d.attlog_stamp, d.operlog_stamp, d.info, d.last_ip, d.pushver, d.kode_lokasi,
+      SELECT d.sn, d.alias, d.approved, d.attlog_stamp, d.operlog_stamp, d.info, d.last_ip, d.pushver, d.kode_lokasi, d.zona_waktu,
              to_char(d.first_seen AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS first_seen,
              to_char(d.last_seen AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS last_seen,
              (now() - d.last_seen < interval '3 minutes') AS online,
@@ -512,7 +561,7 @@ function createAdmsStore(pool) {
 
   return { init, getDevice, touchDevice, setStamp, setOperStamp, insertScans, upsertUsers, upsertFps, getUser, getFps,
     listUsers, clearUserMirror, nextCommand, nextCommands, completeCommand, addCommand, cancelCommand, retryCommand,
-    listCommands, approve, revoke, updateDevice, listDevices, scansMesin, scansOnDate, scansBetween };
+    listCommands, approve, revoke, updateDevice, catatZonaTerkirim, geserJamScan, listDevices, scansMesin, scansOnDate, scansBetween };
 }
 
 // ---------------------------------------------------------------- operasi tingkat tinggi (dipakai web & CLI)
@@ -644,7 +693,12 @@ function createReceiverApp({ store, log = console, cmdPerPoll = 1 }) {
 
   app.get(route('cdata'), withDevice(async (req, res, sn, dev) => {
     // Mesin belum disetujui: jangan minta data user (OPERLOG) supaya sidik jari tidak dikirim sia-sia.
-    kirimTeks(res, 200, handshakeText(sn, dev.attlog_stamp, dev.approved ? dev.operlog_stamp : '9999'));
+    const zona = zonaValid(dev.zona_waktu);
+    if (zona !== (dev.zona_terkirim || 7)) {
+      await store.catatZonaTerkirim(sn, zona);
+      log.log(`[ADMS] ${dev.alias || sn}: zona waktu ${ZONA_WAKTU[zona]} (TimeZone=${zona}) dikirim ke mesin.`);
+    }
+    kirimTeks(res, 200, handshakeText(sn, dev.attlog_stamp, dev.approved ? dev.operlog_stamp : '9999', zona));
   }));
 
   app.post(route('cdata'), withDevice(async (req, res, sn, dev) => {
@@ -765,7 +819,7 @@ async function startAdms({ pool, env = process.env, log = console }) {
 }
 
 module.exports = {
-  PRIVILEGE, VERIFIKASI, normWaktu, parseAttlog, parseUsers, parseUserRecords, parseDeviceCmd, handshakeText, protokolBaru, perintah,
+  PRIVILEGE, VERIFIKASI, ZONA_WAKTU, zonaValid, normWaktu, parseAttlog, parseUsers, parseUserRecords, parseDeviceCmd, handshakeText, protokolBaru, perintah,
   cleanSn, cleanPin, parseSnList, createAdmsStore, createReceiverApp, createBridgeApp, startAdms,
   antreTarikUlangScan, antreTarikUlangUser, antreTransfer, antreUbahHakAkses,
 };
