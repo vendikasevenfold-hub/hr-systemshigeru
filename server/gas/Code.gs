@@ -58,9 +58,9 @@ function loginUser(username, password) {
 }
 
 // ---------------- SESI LOGIN (token server, kedaluwarsa otomatis) ----------------
-// Token dibuat saat login dan disimpan di CacheService (maks 6 jam, diperpanjang setiap dipakai).
+// Token dibuat saat login dan disimpan di CacheService (berakhir 30 menit tanpa aktivitas, diperpanjang setiap dipakai).
 // Link yang dibuka di browser/tab lain tidak membawa token -> selalu masuk portal login dulu.
-const SESSION_TTL_SEC_ = 6 * 60 * 60;
+const SESSION_TTL_SEC_ = 30 * 60;
 
 function createSession_(username) {
   const token = Utilities.getUuid() + Utilities.getUuid();

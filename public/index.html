@@ -1101,6 +1101,19 @@
   </div>
 </div>
 
+<!-- Peringatan auto logout karena tidak ada aktivitas -->
+<div id="idleWarning" class="fixed inset-0 bg-slate-900/60 hidden backdrop-blur-sm flex items-center justify-center p-4" style="z-index:9999">
+  <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm p-6 text-center">
+    <div class="text-amber-500 text-3xl mb-2"><i class="fa-solid fa-clock"></i></div>
+    <h3 class="font-bold text-slate-800 mb-1">Sesi akan berakhir</h3>
+    <p class="text-xs text-slate-600 mb-4">Aplikasi tidak digunakan. Anda akan otomatis logout dalam <b id="idleCountdown">60</b> detik.</p>
+    <div class="flex gap-2 justify-center">
+      <button type="button" onclick="idleLogout_()" class="px-4 py-2 border rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">Logout</button>
+      <button type="button" onclick="idleOnActivity_()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition">Tetap Masuk</button>
+    </div>
+  </div>
+</div>
+
   <script>
     let currentUser = null;
     
@@ -1115,6 +1128,21 @@
       try { localStorage.removeItem('hr_system_user'); localStorage.removeItem('hr_system_build'); } catch (e) { /* abaikan */ }
       let savedUser = null, savedToken = null;
       try { savedUser = sessionStorage.getItem('hr_system_user'); savedToken = sessionStorage.getItem('hr_system_token'); } catch (e) { /* abaikan */ }
+      let idleOut = false;
+      try { idleOut = sessionStorage.getItem('hr_idle_logout') === '1'; sessionStorage.removeItem('hr_idle_logout'); } catch (e) { /* abaikan */ }
+      // Halaman dibuka lagi setelah lama tidak dipakai -> jangan masuk otomatis
+      if (savedUser && savedToken && idleExpired_()) {
+        try { google.script.run.logoutSession(savedToken); } catch (e) { /* abaikan */ }
+        clearSavedSession_();
+        savedUser = savedToken = null;
+        idleOut = true;
+      }
+      if (idleOut) {
+        const alertBox = document.getElementById('loginAlert');
+        alertBox.className = "mt-4 p-3 rounded-lg text-xs font-medium text-center bg-amber-100 text-amber-800";
+        alertBox.innerText = 'Anda otomatis logout karena aplikasi tidak digunakan selama ' + Math.round(IDLE_LIMIT_MS / 60000) + ' menit. Silakan login kembali.';
+        alertBox.classList.remove('hidden');
+      }
       if (savedUser && savedToken) {
         let u = null;
         try { u = JSON.parse(savedUser); } catch (err) { u = null; }
@@ -1197,6 +1225,10 @@ function saveLembur(e) {
 
     function initAppSession() {
       if (!currentUser) return;
+      idleTouch_();
+      __idleLastPing = Date.now();
+      const alertBox = document.getElementById('loginAlert');
+      if (alertBox) alertBox.classList.add('hidden');
       document.getElementById('loginView').classList.add('hidden');
       document.getElementById('appView').classList.remove('hidden');
 
@@ -1275,6 +1307,74 @@ function saveLembur(e) {
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('loginView').classList.remove('hidden');
     }
+
+    // -------------------------------------------------------------
+    // AUTO LOGOUT saat aplikasi tidak dipakai
+    // -------------------------------------------------------------
+    // Tidak ada klik/ketik/scroll/sentuh selama IDLE_LIMIT_MS -> otomatis logout.
+    // Peringatan muncul IDLE_WARN_MS sebelumnya. Waktu aktivitas terakhir disimpan di
+    // sessionStorage, jadi membuka ulang/refresh halaman setelah lama ditinggal juga wajib login ulang.
+    const IDLE_LIMIT_MS = 15 * 60 * 1000;   // 15 menit
+    const IDLE_WARN_MS = 60 * 1000;         // peringatan 1 menit sebelum logout
+    const IDLE_PING_MS = 5 * 60 * 1000;     // selama aktif, perpanjang sesi server tiap 5 menit
+    const IDLE_KEY_ = 'hr_last_active';
+    let __idleLastPing = 0;
+
+    function idleTouch_() {
+      try { sessionStorage.setItem(IDLE_KEY_, String(Date.now())); } catch (e) { /* abaikan */ }
+    }
+    function idleLastActive_() {
+      let t = 0;
+      try { t = Number(sessionStorage.getItem(IDLE_KEY_)) || 0; } catch (e) { /* abaikan */ }
+      return t;
+    }
+    function idleExpired_() {
+      const t = idleLastActive_();
+      return !t || (Date.now() - t) > IDLE_LIMIT_MS;
+    }
+    function idleLogout_() {
+      if (!currentUser) return;
+      logout();
+      try { sessionStorage.removeItem(IDLE_KEY_); sessionStorage.setItem('hr_idle_logout', '1'); } catch (e) { /* abaikan */ }
+      window.location.reload(); // bersihkan data yang masih tampil di layar
+    }
+
+    let __idleThrottle = 0;
+    function idleOnActivity_() {
+      if (!currentUser) return;
+      const now = Date.now();
+      if (now - __idleThrottle < 1000) return;
+      __idleThrottle = now;
+      if (idleExpired_()) { idleLogout_(); return; } // mis. laptop baru bangun dari sleep
+      idleTouch_();
+      document.getElementById('idleWarning').classList.add('hidden');
+      // Jaga sesi server tetap hidup selama user aktif walau tidak ada panggilan data
+      if (now - __idleLastPing > IDLE_PING_MS) {
+        __idleLastPing = now;
+        const tok = sessionStorage.getItem('hr_system_token');
+        google.script.run
+          .withSuccessHandler(ok => { if (!ok) idleLogout_(); })
+          .withFailureHandler(() => { /* abaikan gangguan jaringan */ })
+          .validateSession(tok, currentUser.username);
+      }
+    }
+    ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'wheel'].forEach(ev =>
+      document.addEventListener(ev, idleOnActivity_, { passive: true, capture: true }));
+
+    function idleCheck_() {
+      if (!currentUser) return;
+      const sisa = IDLE_LIMIT_MS - (Date.now() - idleLastActive_());
+      if (sisa <= 0) { idleLogout_(); return; }
+      const box = document.getElementById('idleWarning');
+      if (sisa <= IDLE_WARN_MS) {
+        document.getElementById('idleCountdown').innerText = Math.ceil(sisa / 1000);
+        box.classList.remove('hidden');
+      } else {
+        box.classList.add('hidden');
+      }
+    }
+    setInterval(idleCheck_, 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) idleCheck_(); });
 
     // Layar < 1024px: menu samping berupa laci (body.nav-open). Layar lebar: menu bisa disembunyikan (body.nav-collapsed).
     const NAV_MOBILE_QUERY_ = window.matchMedia('(max-width: 1023px)');
