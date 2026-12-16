@@ -81,7 +81,8 @@
       return '<tr class="border-t ' + (st.sn === d.sn ? 'bg-indigo-50' : '') + '">' +
         '<td class="px-3 py-2">' + status + '</td>' +
         '<td class="px-3 py-2"><div class="font-semibold text-slate-800">' + esc(d.alias || '(tanpa nama)') + '</div><div class="font-mono text-[10px] text-slate-500">SN ' + esc(d.sn) + (d.pushver ? ' &middot; push ' + esc(d.pushver) : '') + '</div>' + setuju + '</td>' +
-        '<td class="px-3 py-2">' + esc(d.kodeLokasi ? namaLokasi(d.kodeLokasi) : '-') + '</td>' +
+        '<td class="px-3 py-2">' + esc(d.kodeLokasi ? namaLokasi(d.kodeLokasi) : '-') +
+          (d.zonaWaktu && d.zonaWaktu !== 7 ? ' <span class="px-1 rounded bg-sky-100 text-sky-700 text-[10px] font-semibold">' + ({ 8: 'WITA', 9: 'WIT' })[d.zonaWaktu] + '</span>' : '') + '</td>' +
         '<td class="px-3 py-2"><div class="font-mono">' + esc(d.ip || '-') + '</div><div class="text-[10px] text-slate-500">' + esc(d.terakhirTerhubung || '-') + '</div></td>' +
         '<td class="px-3 py-2 text-right">' + d.jumlahUser + ' / ' + d.jumlahSidikJari + '</td>' +
         '<td class="px-3 py-2"><div>' + esc(d.scanTerakhir || '-') + '</div><div class="text-[10px] text-slate-500">' + d.jumlahScan + ' scan' + (d.scanPertama ? ', sejak ' + esc(d.scanPertama.substring(0, 10)) : '') + '</div></td>' +
@@ -100,6 +101,7 @@
     sel.innerHTML = opsi.join('');
     sel.value = d.kodeLokasi || (st.akses.semuaLokasi ? '' : (st.lokasi[0] ? st.lokasi[0].kode : ''));
     document.getElementById('amApproved').checked = !!d.approved;
+    document.getElementById('amZona').value = String(d.zonaWaktu || 7);
     document.getElementById('modalAturMesin').dataset.sn = d.sn;
     openModal('modalAturMesin');
   };
@@ -109,10 +111,15 @@
     var sn = document.getElementById('modalAturMesin').dataset.sn;
     var d = cariMesin(sn);
     var approved = document.getElementById('amApproved').checked;
+    var zona = Number(document.getElementById('amZona').value);
+    var namaZona = { 7: 'WIB', 8: 'WITA', 9: 'WIT' };
+    if (d && zona !== (d.zonaWaktu || 7) && !confirm('Ubah zona waktu mesin ' + namaMesin(d) + ' dari ' + namaZona[d.zonaWaktu || 7] + ' ke ' + namaZona[zona] +
+      '?\n\nJam di mesin akan bergeser ' + (zona - (d.zonaWaktu || 7) > 0 ? 'maju ' : 'mundur ') + Math.abs(zona - (d.zonaWaktu || 7)) +
+      ' jam saat mesin tersambung berikutnya. Scan yang sudah tercatat tidak berubah (koreksinya lewat perintah geser-jam di server).')) return;
     if (approved && d && !d.approved && !confirm('Setujui mesin SN ' + sn + '?\n\nPastikan SN ini sama dengan mesin di toko. Mesin akan diminta mengirim data user, sidik jari, dan log scan.')) return;
     if (!approved && d && d.approved && !confirm('Batalkan persetujuan mesin ' + namaMesin(d) + '? Scan dari mesin ini tidak lagi dipakai Shigeru HR.')) return;
     api('PUT', '/devices/' + encodeURIComponent(sn), {
-      alias: document.getElementById('amAlias').value, kodeLokasi: document.getElementById('amLokasi').value, approved: approved
+      alias: document.getElementById('amAlias').value, kodeLokasi: document.getElementById('amLokasi').value, approved: approved, zonaWaktu: zona
     }).then(function (r) { closeModal('modalAturMesin'); alert(r.pesan); loadMesinAdms(); }).catch(gagal);
   };
 

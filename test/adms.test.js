@@ -33,6 +33,9 @@ test('parseDeviceCmd dan handshake', () => {
   assert.match(h, /\nOPERLOGStamp=None\n/);
   assert.match(adms.handshakeText('ABC123', '1', '9999'), /\nOPERLOGStamp=9999\n/);
   assert.match(h, /\nTimeZone=7\n/);
+  assert.match(adms.handshakeText('ABC123', '1', '1', 8), /\nTimeZone=8\n/);
+  assert.match(adms.handshakeText('ABC123', '1', '1', 99), /\nTimeZone=7\n/);
+  assert.strictEqual(adms.zonaValid('9'), 9);
   assert.match(adms.handshakeText('ABC123', '9876'), /\nATTLOGStamp=9876\n/);
   assert.strictEqual(adms.cleanSn('ABC 123'), null);
   assert.strictEqual(adms.cleanSn('../etc'), null);

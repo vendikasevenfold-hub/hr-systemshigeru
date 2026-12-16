@@ -7,6 +7,7 @@
  *   node --env-file=.env scripts/adms.js revoke <SN>
  *   node --env-file=.env scripts/adms.js refetch <SN|all> [dari yyyy-MM-dd]
  *   node --env-file=.env scripts/adms.js import-usb <SN> <file attlog.dat>
+ *   node --env-file=.env scripts/adms.js geser-jam <SN> [--dari="yyyy-MM-dd HH:mm"] [--sampai="..."] [--ya]
  *
  * Di Docker:  docker compose exec app node scripts/adms.js list
  */
@@ -19,7 +20,11 @@ const BANTUAN = `Pemakaian:
   approve <SN> ["Nama Toko"]        Setujui mesin (scan-nya mulai dipakai Shigeru HR)
   revoke <SN>                       Batalkan persetujuan mesin
   refetch <SN|all> [yyyy-MM-dd]     Minta mesin mengirim ulang semua log scan (default dari 2026-11-01)
-  import-usb <SN> <file>            Impor file attlog hasil download USB dari mesin`;
+  import-usb <SN> <file>            Impor file attlog hasil download USB dari mesin
+  geser-jam <SN> [opsi] [--ya]      Koreksi scan yang tercatat dengan jam WIB padahal mesin di zona lain.
+                                    Tanpa --ya hanya pratinjau. Default: geser +(zona mesin - 7) jam untuk scan
+                                    kiriman langsung sejak mesin pertama tersambung ke server ini sampai zona
+                                    baru dikirim ke mesin. Opsi: --dari="yyyy-MM-dd HH:mm" --sampai="..." --jam=1`;
 
 async function main() {
   const [cmd, a1, a2] = process.argv.slice(2);
@@ -67,6 +72,34 @@ async function main() {
       for (const sn of daftar) await antreTarikUlangScan(store, sn, dari, 'cli');
       console.log(`Permintaan kirim ulang log sejak ${dari} diantrekan untuk: ${daftar.join(', ') || '(tidak ada mesin)'}.`);
       console.log('Mesin mengambil perintah saat terhubung berikutnya (biasanya < 1 menit). Cek hasilnya dengan: list');
+      return;
+    }
+
+    if (cmd === 'geser-jam') {
+      const sn = perluSn();
+      const opsi = {};
+      process.argv.slice(3).forEach((a) => { const m = /^--([a-z]+)(?:=(.*))?$/.exec(a); if (m) opsi[m[1]] = m[2] === undefined ? true : m[2]; });
+      const { rows: [d] } = await pool.query(`SELECT alias, zona_waktu,
+          to_char(first_seen AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') AS dari,
+          to_char(zona_dikirim_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') AS sampai
+          FROM adms_device WHERE sn = $1`, [sn]);
+      if (!d) throw new Error('Mesin ' + sn + ' tidak ditemukan.');
+      const jam = opsi.jam !== undefined ? Number(opsi.jam) : d.zona_waktu - 7;
+      if (!Number.isInteger(jam) || jam === 0 || Math.abs(jam) > 3) {
+        throw new Error('Mesin ' + (d.alias || sn) + ' memakai WIB, tidak ada yang perlu digeser. Ubah zona waktunya dulu di menu Mesin ADMS (Atur), atau pakai --jam=1.');
+      }
+      const tgl = (v) => (/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(v) ? v : null);
+      const dari = opsi.dari !== undefined ? tgl(opsi.dari) : d.dari;
+      const sampai = opsi.sampai !== undefined ? tgl(opsi.sampai) : d.sampai;
+      if (!dari) throw new Error('--dari tidak valid (yyyy-MM-dd HH:mm).');
+      if (!sampai) throw new Error('Zona baru belum dikirim ke mesin (mesin belum tersambung sejak zona diubah). Tunggu mesin tersambung, atau isi --sampai="yyyy-MM-dd HH:mm".');
+      if (dari >= sampai) throw new Error('--dari harus sebelum --sampai.');
+      const r = await store.geserJamScan(sn, dari, sampai, jam, opsi.ya === true);
+      console.log(`Mesin ${d.alias || sn} (${sn}): scan kiriman langsung dengan jam mesin ${dari} s.d. ${sampai} digeser ${jam > 0 ? '+' : ''}${jam} jam.`);
+      console.log(`Jumlah scan: ${r.jumlah}${r.jumlah ? ` (${r.pertama} s.d. ${r.terakhir})` : ''}`);
+      if (r.contoh.length) console.table(r.contoh);
+      if (opsi.ya === true) console.log(`SELESAI: ${r.digeser} scan sudah dikoreksi. Klik "Sync dari ADMS" lagi di menu Absensi untuk periode yang terkena.`);
+      else if (r.jumlah) console.log('Ini baru PRATINJAU, belum ada yang diubah. Jalankan lagi dengan --ya untuk menerapkan.');
       return;
     }
 
